@@ -1,0 +1,290 @@
+package space.galaxyone.sessioncam.ble
+
+import android.annotation.SuppressLint
+import android.bluetooth.BluetoothAdapter
+import android.bluetooth.BluetoothDevice
+import android.bluetooth.BluetoothGatt
+import android.bluetooth.BluetoothGattCallback
+import android.bluetooth.BluetoothGattCharacteristic
+import android.bluetooth.BluetoothGattDescriptor
+import android.bluetooth.BluetoothManager
+import android.bluetooth.BluetoothProfile
+import android.bluetooth.le.ScanCallback
+import android.bluetooth.le.ScanResult
+import android.bluetooth.le.ScanSettings
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.os.Build
+import android.os.ParcelUuid
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeout
+import java.util.UUID
+
+/**
+ * Minimal GoPro BLE client.
+ *
+ * On pre-HERO9 cameras BLE is only a side channel: wake the camera, switch its
+ * Wi-Fi access point on/off and (on some models) trigger the shutter. Video and
+ * media always go over Wi-Fi.
+ *
+ * The HERO4 Session may not expose the GoPro control service at all; if service
+ * 0xFEA6 is missing after connecting, state becomes [BleState.NoControlService].
+ */
+@SuppressLint("MissingPermission") // Permissions are requested in MainActivity before any call.
+class GoProBle(private val context: Context, private val log: (String) -> Unit) {
+
+    companion object {
+        val SERVICE: UUID = UUID.fromString("0000fea6-0000-1000-8000-00805f9b34fb")
+        val COMMAND: UUID = UUID.fromString("b5f90072-aa8d-11e3-9046-0002a5d5c51b")
+        val COMMAND_RESPONSE: UUID = UUID.fromString("b5f90073-aa8d-11e3-9046-0002a5d5c51b")
+        val CCCD: UUID = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb")
+
+        // Single-packet messages: [payload length, command id, param length, param]
+        val WIFI_AP_ON = bytes(0x03, 0x17, 0x01, 0x01)
+        val WIFI_AP_OFF = bytes(0x03, 0x17, 0x01, 0x00)
+        val SHUTTER_ON = bytes(0x03, 0x01, 0x01, 0x01)
+        val SHUTTER_OFF = bytes(0x03, 0x01, 0x01, 0x00)
+        val SLEEP = bytes(0x01, 0x05)
+
+        private fun bytes(vararg v: Int) = ByteArray(v.size) { v[it].toByte() }
+        fun hex(b: ByteArray) = b.joinToString(" ") { "%02X".format(it) }
+    }
+
+    data class Found(val name: String, val address: String, val hasGoProService: Boolean)
+
+    sealed interface BleState {
+        data object Idle : BleState
+        data object Scanning : BleState
+        data class Connecting(val address: String) : BleState
+        data object Bonding : BleState
+        data object Ready : BleState
+        data object NoControlService : BleState
+        data class Error(val message: String) : BleState
+    }
+
+    private val adapter: BluetoothAdapter? =
+        (context.getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager).adapter
+
+    private val _state = MutableStateFlow<BleState>(BleState.Idle)
+    val state: StateFlow<BleState> = _state.asStateFlow()
+
+    private val _found = MutableStateFlow<List<Found>>(emptyList())
+    val found: StateFlow<List<Found>> = _found.asStateFlow()
+
+    private var gatt: BluetoothGatt? = null
+    private val opLock = Mutex()
+    private var pendingOp: CompletableDeferred<Int>? = null
+    private var servicesReady: CompletableDeferred<Boolean>? = null
+
+    // ---------- Scanning ----------
+
+    private val scanCallback = object : ScanCallback() {
+        override fun onScanResult(callbackType: Int, result: ScanResult) {
+            val name = result.scanRecord?.deviceName ?: result.device.name ?: return
+            val hasService = result.scanRecord?.serviceUuids?.contains(ParcelUuid(SERVICE)) == true
+            val looksLikeGoPro = hasService || name.contains("GoPro", true) || name.contains("HERO", true)
+            if (!looksLikeGoPro) return
+            val entry = Found(name, result.device.address, hasService)
+            _found.value = (_found.value.filterNot { it.address == entry.address } + entry)
+                .sortedByDescending { it.hasGoProService }
+        }
+
+        override fun onScanFailed(errorCode: Int) {
+            _state.value = BleState.Error("Scan failed ($errorCode)")
+        }
+    }
+
+    fun startScan() {
+        val scanner = adapter?.bluetoothLeScanner
+        if (scanner == null || adapter?.isEnabled != true) {
+            _state.value = BleState.Error("Bluetooth is off")
+            return
+        }
+        _found.value = emptyList()
+        _state.value = BleState.Scanning
+        log("BLE: scanning — put the camera in pairing mode (Wi-Fi menu → app/RC)")
+        val settings = ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build()
+        scanner.startScan(null, settings, scanCallback)
+    }
+
+    fun stopScan() {
+        adapter?.bluetoothLeScanner?.stopScan(scanCallback)
+        if (_state.value == BleState.Scanning) _state.value = BleState.Idle
+    }
+
+    // ---------- Connect + bond + discover ----------
+
+    suspend fun connect(address: String) {
+        stopScan()
+        val device = adapter?.getRemoteDevice(address) ?: return
+        _state.value = BleState.Connecting(address)
+
+        if (device.bondState != BluetoothDevice.BOND_BONDED) {
+            _state.value = BleState.Bonding
+            log("BLE: bonding with ${device.name ?: address}")
+            if (!awaitBond(device)) {
+                _state.value = BleState.Error("Bonding failed — is the camera in pairing mode?")
+                return
+            }
+        }
+
+        val ready = CompletableDeferred<Boolean>()
+        servicesReady = ready
+        gatt = device.connectGatt(context, false, gattCallback, BluetoothDevice.TRANSPORT_LE)
+
+        val hasService = try {
+            withTimeout(20_000) { ready.await() }
+        } catch (e: Exception) {
+            _state.value = BleState.Error("Connection failed: ${e.message}")
+            disconnect()
+            return
+        }
+        if (!hasService) {
+            log("BLE: connected, but service 0xFEA6 is missing — use Wi-Fi only")
+            _state.value = BleState.NoControlService
+            return
+        }
+        enableResponses()
+        _state.value = BleState.Ready
+        log("BLE: ready")
+    }
+
+    fun disconnect() {
+        gatt?.disconnect()
+        gatt?.close()
+        gatt = null
+        _state.value = BleState.Idle
+    }
+
+    private suspend fun awaitBond(device: BluetoothDevice): Boolean {
+        val result = CompletableDeferred<Boolean>()
+        val receiver = object : BroadcastReceiver() {
+            @Suppress("DEPRECATION")
+            override fun onReceive(c: Context, intent: Intent) {
+                val d: BluetoothDevice? = if (Build.VERSION.SDK_INT >= 33)
+                    intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE, BluetoothDevice::class.java)
+                else intent.getParcelableExtra<BluetoothDevice>(BluetoothDevice.EXTRA_DEVICE)
+                if (d?.address != device.address) return
+                when (intent.getIntExtra(BluetoothDevice.EXTRA_BOND_STATE, BluetoothDevice.ERROR)) {
+                    BluetoothDevice.BOND_BONDED -> result.complete(true)
+                    BluetoothDevice.BOND_NONE -> result.complete(false)
+                }
+            }
+        }
+        val filter = IntentFilter(BluetoothDevice.ACTION_BOND_STATE_CHANGED)
+        if (Build.VERSION.SDK_INT >= 33) context.registerReceiver(receiver, filter, Context.RECEIVER_EXPORTED)
+        else context.registerReceiver(receiver, filter)
+        return try {
+            if (!device.createBond()) false else withTimeout(60_000) { result.await() }
+        } catch (e: Exception) {
+            false
+        } finally {
+            context.unregisterReceiver(receiver)
+        }
+    }
+
+    private val gattCallback = object : BluetoothGattCallback() {
+        override fun onConnectionStateChange(g: BluetoothGatt, status: Int, newState: Int) {
+            when (newState) {
+                BluetoothProfile.STATE_CONNECTED -> g.discoverServices()
+                BluetoothProfile.STATE_DISCONNECTED -> {
+                    log("BLE: disconnected (status $status)")
+                    servicesReady?.completeExceptionally(IllegalStateException("disconnected"))
+                    pendingOp?.complete(-1)
+                    if (_state.value is BleState.Ready) _state.value = BleState.Idle
+                }
+            }
+        }
+
+        override fun onServicesDiscovered(g: BluetoothGatt, status: Int) {
+            servicesReady?.complete(g.getService(SERVICE)?.getCharacteristic(COMMAND) != null)
+        }
+
+        override fun onDescriptorWrite(g: BluetoothGatt, d: BluetoothGattDescriptor, status: Int) {
+            pendingOp?.complete(status)
+        }
+
+        override fun onCharacteristicWrite(g: BluetoothGatt, c: BluetoothGattCharacteristic, status: Int) {
+            pendingOp?.complete(status)
+        }
+
+        // API 33+
+        override fun onCharacteristicChanged(g: BluetoothGatt, c: BluetoothGattCharacteristic, value: ByteArray) {
+            onResponse(value)
+        }
+
+        // API < 33
+        @Deprecated("Deprecated in Java")
+        override fun onCharacteristicChanged(g: BluetoothGatt, c: BluetoothGattCharacteristic) {
+            if (Build.VERSION.SDK_INT >= 33) return
+            @Suppress("DEPRECATION")
+            val v = c.value ?: return
+            onResponse(v)
+        }
+    }
+
+    private fun onResponse(v: ByteArray) {
+        // [len, command id, status, ...]; status 0 = success
+        val msg = if (v.size >= 3) {
+            val st = v[2].toInt()
+            "cmd 0x%02X → %s".format(v[1], if (st == 0) "OK" else "error $st")
+        } else hex(v)
+        log("BLE: response $msg")
+    }
+
+    // ---------- Writes (serialized; Android GATT allows one op at a time) ----------
+
+    @Suppress("DEPRECATION")
+    private suspend fun enableResponses() {
+        val g = gatt ?: return
+        val c = g.getService(SERVICE)?.getCharacteristic(COMMAND_RESPONSE) ?: return
+        g.setCharacteristicNotification(c, true)
+        val d = c.getDescriptor(CCCD) ?: return
+        runOp {
+            if (Build.VERSION.SDK_INT >= 33) {
+                g.writeDescriptor(d, BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE) == BluetoothGatt.GATT_SUCCESS
+            } else {
+                d.value = BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE
+                g.writeDescriptor(d)
+            }
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    suspend fun send(payload: ByteArray): Boolean {
+        val g = gatt ?: return false
+        val c = g.getService(SERVICE)?.getCharacteristic(COMMAND) ?: return false
+        log("BLE: send ${hex(payload)}")
+        val status = runOp {
+            if (Build.VERSION.SDK_INT >= 33) {
+                g.writeCharacteristic(c, payload, BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT) ==
+                    BluetoothGatt.GATT_SUCCESS
+            } else {
+                c.value = payload
+                c.writeType = BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
+                g.writeCharacteristic(c)
+            }
+        }
+        return status == BluetoothGatt.GATT_SUCCESS
+    }
+
+    private suspend fun runOp(start: () -> Boolean): Int = opLock.withLock {
+        val op = CompletableDeferred<Int>()
+        pendingOp = op
+        if (!start()) { pendingOp = null; return@withLock -1 }
+        try {
+            withTimeout(5_000) { op.await() }
+        } catch (e: Exception) {
+            -1
+        } finally {
+            pendingOp = null
+        }
+    }
+}

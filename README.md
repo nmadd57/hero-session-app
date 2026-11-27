@@ -1,0 +1,58 @@
+# SessionCam
+
+A small Android app for controlling a GoPro HERO4 Session (and other HERO4-era cameras) without GoPro Quik.
+
+- **Bluetooth (optional):** scan, pair, turn the camera's Wi-Fi on, record/stop, sleep
+- **Wi-Fi:** join the camera's access point from inside the app and send all traffic there
+- **Live:** low-latency preview (libVLC on UDP 8554, with the keep-alive the camera needs), record button, video/photo/burst modes
+- **Media:** list files with thumbnails, download to `Movies/SessionCam` or `Pictures/SessionCam`
+- **Wake (Wi-Fi):** Wake-on-LAN to the camera, using the MAC address saved from the first connection
+
+Requires Android 10 or newer. No Google services, no account.
+
+## Build
+
+1. Open this folder in Android Studio (Narwhal 2025.1 or newer, which AGP 8.11 needs).
+2. Let Gradle sync. It downloads AGP 8.11, Compose, and libVLC.
+3. Plug in your phone with USB debugging on, then press Run.
+
+From a terminal: `./gradlew installDebug`
+
+### Prebuilt APK
+
+Download the APK from the latest release and install it. Pushing a `v*` tag builds and publishes a release (`.github/workflows/build.yml`). Every push to `main` also builds a debug APK, saved as an artifact on the run.
+
+Each build is signed with a new debug key, so uninstall the previous build before installing a newer one. This also clears the saved camera settings.
+
+## First run
+
+1. On the camera, open the Wi-Fi menu and choose app mode. The camera's SSID and password are whatever you set when it was first paired. The factory password is `goprohero`. If you've forgotten them, reset the camera's Wi-Fi.
+2. **Connect** tab: enter the SSID and password, then tap Connect. Approve the system dialog. Android remembers this approval.
+3. The log should show `Camera: HERO4 Session, firmware …`. If it says the camera isn't answering, the phone joined the network but 10.5.5.9 didn't respond. Make sure the camera's Wi-Fi is set to app mode.
+4. **Live** and **Media** tabs work from here.
+
+Bluetooth is optional. Tap Scan with the camera in pairing mode, then tap the camera. If the log says **"no BLE control service"**, this camera doesn't accept BLE commands, so use Wi-Fi only.
+
+## Code map
+
+| File | What it does |
+|---|---|
+| `ble/GoProBle.kt` | Scan, bond, GATT, command writes (service `FEA6`, characteristics `…0072` and `…0073`) |
+| `wifi/CameraWifi.kt` | `WifiNetworkSpecifier` + `bindProcessToNetwork` (avoids traffic leaking onto mobile data) |
+| `wifi/WakeOnLan.kt` | Magic packet to 10.5.5.9:9 |
+| `api/GoProApi.kt` | gpControl HTTP API: shutter, mode, status, info, media list, thumbnails, downloads |
+| `stream/PreviewKeepAlive.kt` | `_GPHD_:0:0:2:0.000000` every 2 s, so the preview doesn't stop |
+| `CameraViewModel.kt` | Wires it all together; saves SSID, password, MAC, and last BLE address |
+| `ui/*.kt` | Compose screens |
+
+## Untested / likely to need tweaking
+
+- **BLE on the HERO4 Session:** the command bytes come from the HERO5–HERO7 protocol. The Session may not advertise service `FEA6`, or may need pairing from the camera menu first.
+- **Status fields:** the app reads `8` (recording), `2` (battery 0–3, 4 = charging), and `35` (seconds of video left), based on the community HERO4 documentation. Check the raw JSON from `/gp/gpControl/status` if a value looks wrong.
+- **Wake-on-LAN:** this only works while the phone is still on the camera's network, i.e. shortly after the camera goes to sleep.
+- **libVLC version:** it's pinned to 3.5.1. Bump it to the latest 3.x on Maven Central if you need 16 KB-page device support (Android 15+ on some phones).
+
+## References
+
+- Wi-Fi API: https://github.com/KonradIT/goprowifihack (HERO4 section)
+- BLE format: https://gopro.github.io/OpenGoPro/ble and https://github.com/KonradIT/gopro-ble-py

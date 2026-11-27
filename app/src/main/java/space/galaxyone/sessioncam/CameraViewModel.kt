@@ -1,0 +1,176 @@
+package space.galaxyone.sessioncam
+
+import android.app.Application
+import android.content.Context
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import space.galaxyone.sessioncam.api.GoProApi
+import space.galaxyone.sessioncam.ble.GoProBle
+import space.galaxyone.sessioncam.stream.PreviewKeepAlive
+import space.galaxyone.sessioncam.wifi.CameraWifi
+import space.galaxyone.sessioncam.wifi.WakeOnLan
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+class CameraViewModel(app: Application) : AndroidViewModel(app) {
+
+    private val prefs = app.getSharedPreferences("camera", Context.MODE_PRIVATE)
+
+    private val _log = MutableStateFlow<List<String>>(emptyList())
+    val log: StateFlow<List<String>> = _log.asStateFlow()
+
+    fun log(line: String) {
+        val t = SimpleDateFormat("HH:mm:ss", Locale.US).format(Date())
+        _log.value = (_log.value + listOf("$t  $line")).takeLast(200)
+    }
+
+    val ble = GoProBle(app) { log(it) }
+    val wifi = CameraWifi(app) { log(it) }
+    val api = GoProApi { wifi.network.value }
+
+    // ---------- Saved settings ----------
+
+    var ssid by prefString("ssid", "")
+    var password by prefString("password", "goprohero")
+    private var macAddress by prefString("mac", "")
+    var lastBleAddress by prefString("ble", "")
+
+    private fun prefString(key: String, default: String) =
+        object : kotlin.properties.ReadWriteProperty<Any?, String> {
+            override fun getValue(thisRef: Any?, property: kotlin.reflect.KProperty<*>) =
+                prefs.getString(key, default) ?: default
+            override fun setValue(thisRef: Any?, property: kotlin.reflect.KProperty<*>, value: String) =
+                prefs.edit().putString(key, value).apply()
+        }
+
+    // ---------- Camera state ----------
+
+    private val _status = MutableStateFlow<GoProApi.Status?>(null)
+    val status: StateFlow<GoProApi.Status?> = _status.asStateFlow()
+
+    private val _media = MutableStateFlow<List<GoProApi.MediaItem>>(emptyList())
+    val media: StateFlow<List<GoProApi.MediaItem>> = _media.asStateFlow()
+
+    private val _downloads = MutableStateFlow<Map<String, Float>>(emptyMap())
+    val downloads: StateFlow<Map<String, Float>> = _downloads.asStateFlow()
+
+    private var statusJob: Job? = null
+    private var keepAliveJob: Job? = null
+
+    private fun launchSafe(label: String, block: suspend () -> Unit) = viewModelScope.launch {
+        try { block() } catch (e: CancellationException) { throw e } catch (e: Exception) { log("$label failed: ${e.message}") }
+    }
+
+    // ---------- BLE ----------
+
+    fun bleScan() = ble.startScan()
+    fun bleConnect(address: String) = launchSafe("BLE connect") {
+        lastBleAddress = address
+        ble.connect(address)
+    }
+    fun bleWifiOn() = launchSafe("BLE Wi-Fi on") { ble.send(GoProBle.WIFI_AP_ON) }
+    fun bleShutter(on: Boolean) = launchSafe("BLE shutter") {
+        ble.send(if (on) GoProBle.SHUTTER_ON else GoProBle.SHUTTER_OFF)
+    }
+    fun bleSleep() = launchSafe("BLE sleep") { ble.send(GoProBle.SLEEP) }
+
+    // ---------- Wi-Fi ----------
+
+    fun connectWifi(ssid: String, password: String) {
+        this.ssid = ssid
+        this.password = password
+        wifi.connect(ssid, password)
+        statusJob?.cancel()
+        statusJob = viewModelScope.launch {
+            // Wait for the network, then poll status every few seconds.
+            wifi.network.collect { net ->
+                if (net == null) return@collect
+                onCameraReachable()
+                while (isActive && wifi.network.value != null) {
+                    runCatching { _status.value = api.status() }
+                    delay(3_000)
+                }
+            }
+        }
+    }
+
+    fun disconnectWifi() {
+        statusJob?.cancel()
+        stopPreview()
+        wifi.disconnect()
+        _status.value = null
+    }
+
+    private suspend fun onCameraReachable() {
+        runCatching {
+            val info = api.info().optJSONObject("info")
+            val model = info?.optString("model_name")
+            val fw = info?.optString("firmware_version")
+            info?.optString("ap_mac")?.takeIf { it.isNotBlank() }?.let { macAddress = it }
+            log("Camera: $model, firmware $fw")
+        }.onFailure { log("Camera not answering on ${GoProApi.HOST}: ${it.message}") }
+    }
+
+    fun wakeOverWifi() = launchSafe("Wake-on-LAN") {
+        if (macAddress.isBlank()) {
+            log("Wake-on-LAN: connect over Wi-Fi once first so the camera's MAC is known")
+            return@launchSafe
+        }
+        WakeOnLan.send(macAddress, wifi.network.value)
+        log("Wake-on-LAN sent to $macAddress")
+    }
+
+    // ---------- Camera controls ----------
+
+    fun shutter(on: Boolean) = launchSafe("Shutter") { api.shutter(on); log(if (on) "Recording" else "Stopped") }
+    fun setMode(mode: GoProApi.Mode) = launchSafe("Mode") { api.setMode(mode); log("Mode → $mode") }
+    fun locate(on: Boolean) = launchSafe("Locate") { api.locate(on) }
+    fun sleepCamera() = launchSafe("Sleep") { api.sleep(); log("Camera sleeping") }
+
+    // ---------- Preview ----------
+
+    fun startPreview() = launchSafe("Preview") {
+        api.startPreviewStream()
+        keepAliveJob?.cancel()
+        keepAliveJob = viewModelScope.launch { PreviewKeepAlive.run(wifi.network.value) }
+        log("Preview stream started")
+    }
+
+    fun stopPreview() {
+        keepAliveJob?.cancel()
+        keepAliveJob = null
+        if (wifi.network.value != null) launchSafe("Stop preview") { api.stopPreviewStream() }
+    }
+
+    // ---------- Media ----------
+
+    fun refreshMedia() = launchSafe("Media list") {
+        _media.value = api.mediaList()
+        log("${_media.value.size} files on camera")
+    }
+
+    fun download(item: GoProApi.MediaItem) = launchSafe("Download ${item.name}") {
+        _downloads.value = _downloads.value + (item.name to 0f)
+        try {
+            api.download(getApplication<Application>(), item) { p -> _downloads.value = _downloads.value + (item.name to p) }
+            log("Saved ${item.name}")
+        } finally {
+            _downloads.value = _downloads.value - item.name
+        }
+    }
+
+    override fun onCleared() {
+        stopPreview()
+        ble.disconnect()
+        wifi.disconnect()
+    }
+}
