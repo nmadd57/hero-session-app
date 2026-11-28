@@ -5,7 +5,7 @@ A small Android app for controlling a GoPro HERO4 Session (and other HERO4-era c
 - **Bluetooth (optional):** scan, pair, turn the camera's Wi-Fi on, record/stop, sleep
 - **Wi-Fi:** join the camera's access point from inside the app and send all traffic there
 - **Live:** low-latency preview (UDP 8554 relayed to libVLC, with the keep-alive the camera needs), record button, video/photo/burst modes
-- **Media:** list files with thumbnails, download to `Movies/SessionCam` or `Pictures/SessionCam`
+- **Media:** list files with thumbnails, tap a video to play it from the camera without downloading, download to `Movies/SessionCam` or `Pictures/SessionCam`
 - **Wake (Wi-Fi):** Wake-on-LAN to the camera, using the MAC address saved from the first connection
 
 Requires Android 10 or newer. No Google services, no account.

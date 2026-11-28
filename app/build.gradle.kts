@@ -13,8 +13,8 @@ android {
         minSdk = 29          // Android 10: needed for WifiNetworkSpecifier
         // Stay on 34: apps targeting 35 can't use TLS 1.0/1.1, which camera pairing needs.
         targetSdk = 34
-        versionCode = 4
-        versionName = "0.1.3"
+        versionCode = 5
+        versionName = "0.1.4"
     }
 
     buildTypes {

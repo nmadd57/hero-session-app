@@ -35,8 +35,10 @@ class GoProApi(private val networkProvider: () -> Network?) {
 
     enum class Mode(val param: Int) { VIDEO(0), PHOTO(1), MULTISHOT(2) }
 
-    data class MediaItem(val folder: String, val name: String, val sizeBytes: Long) {
+    data class MediaItem(val folder: String, val name: String, val sizeBytes: Long, val hasLowRes: Boolean) {
         val url get() = "$MEDIA/$folder/$name"
+        /** The camera's small .LRV copy of a video when it has one, which streams more smoothly. */
+        val previewUrl get() = if (isVideo && hasLowRes) "$MEDIA/$folder/${name.substringBeforeLast('.')}.LRV" else url
         val isVideo get() = name.endsWith(".MP4", ignoreCase = true)
         val thumbnailUrl get() = "$BASE/gp/gpMediaMetadata?p=$folder/$name"
     }
@@ -90,7 +92,10 @@ class GoProApi(private val networkProvider: () -> Network?) {
             val files = dir.optJSONArray("fs") ?: continue
             for (j in 0 until files.length()) {
                 val f = files.getJSONObject(j)
-                out += MediaItem(folder, f.getString("n"), f.optString("s", "0").toLongOrNull() ?: 0L)
+                out += MediaItem(
+                    folder, f.getString("n"), f.optString("s", "0").toLongOrNull() ?: 0L,
+                    hasLowRes = (f.optString("ls", "-1").toLongOrNull() ?: -1L) > 0, // ls = .LRV size
+                )
             }
         }
         return out.sortedByDescending { it.name }
