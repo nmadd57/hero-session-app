@@ -58,8 +58,9 @@ fun MediaScreen(vm: CameraViewModel, modifier: Modifier = Modifier) {
     val listState = rememberLazyListState()
     LaunchedEffect(Unit) { vm.refreshMedia() }
 
-    playing?.let { item ->
-        VideoPreview(vm, item, onClose = { playing = null }, modifier)
+    val video = playing
+    if (video != null) {
+        VideoPreview(vm, video, onClose = { playing = null }, modifier)
         return
     }
 

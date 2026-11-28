@@ -87,6 +87,7 @@ fun VideoPreview(vm: CameraViewModel, item: GoProApi.MediaItem, onClose: () -> U
                     }
                 }
             }
+            Unit
         }
         start()
 
