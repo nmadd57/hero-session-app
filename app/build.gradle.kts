@@ -11,10 +11,9 @@ android {
     defaultConfig {
         applicationId = "space.galaxyone.sessioncam"
         minSdk = 29          // Android 10: needed for WifiNetworkSpecifier
-        // Stay on 34: apps targeting 35 can't use TLS 1.0/1.1, which camera pairing needs.
-        targetSdk = 34
-        versionCode = 5
-        versionName = "0.1.4"
+        targetSdk = 35
+        versionCode = 6
+        versionName = "0.1.5"
     }
 
     buildTypes {
@@ -32,6 +31,10 @@ android {
     buildFeatures {
         compose = true
     }
+    packaging {
+        // The Bouncy Castle jars each carry the same multi-release metadata paths.
+        resources.excludes += "META-INF/versions/**"
+    }
 }
 
 dependencies {
@@ -45,6 +48,9 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
     implementation("androidx.core:core-ktx:1.15.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
+
+    // TLS 1.0/1.1 for camera pairing, which Android's own library drops on newer releases.
+    implementation("org.bouncycastle:bctls-jdk18on:1.87")
 
     // Plays the camera's MPEG-TS live preview over UDP.
     // Check Maven Central for a newer 3.x release (newer builds support 16 KB page devices).
