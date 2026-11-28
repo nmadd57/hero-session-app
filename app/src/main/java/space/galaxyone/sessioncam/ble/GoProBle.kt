@@ -227,22 +227,61 @@ class GoProBle(private val context: Context, private val log: (String) -> Unit) 
                     intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE, BluetoothDevice::class.java)
                 else intent.getParcelableExtra<BluetoothDevice>(BluetoothDevice.EXTRA_DEVICE)
                 if (d?.address != device.address) return
+                if (intent.action == BluetoothDevice.ACTION_PAIRING_REQUEST) {
+                    val variant = intent.getIntExtra(BluetoothDevice.EXTRA_PAIRING_VARIANT, -1)
+                    log("BLE: Android is asking for ${pairingVariant(variant)} (variant $variant)")
+                    return
+                }
                 when (intent.getIntExtra(BluetoothDevice.EXTRA_BOND_STATE, BluetoothDevice.ERROR)) {
+                    BluetoothDevice.BOND_BONDING -> log("BLE: pairing started (device type ${d.type})")
                     BluetoothDevice.BOND_BONDED -> result.complete(true)
-                    BluetoothDevice.BOND_NONE -> result.complete(false)
+                    BluetoothDevice.BOND_NONE -> {
+                        // Not in the public API, but Android includes it with a failed pairing.
+                        val reason = intent.getIntExtra("android.bluetooth.device.extra.REASON", -1)
+                        log("BLE: Android ended pairing: ${unbondReason(reason)} (reason $reason)")
+                        result.complete(false)
+                    }
                 }
             }
         }
         val filter = IntentFilter(BluetoothDevice.ACTION_BOND_STATE_CHANGED)
+        filter.addAction(BluetoothDevice.ACTION_PAIRING_REQUEST)
         if (Build.VERSION.SDK_INT >= 33) context.registerReceiver(receiver, filter, Context.RECEIVER_EXPORTED)
         else context.registerReceiver(receiver, filter)
         return try {
-            if (!device.createBond()) false else withTimeout(60_000) { result.await() }
+            if (!device.createBond()) {
+                log("BLE: Android wouldn't start pairing (bond state ${device.bondState})")
+                false
+            } else withTimeout(60_000) { result.await() }
         } catch (e: Exception) {
+            log("BLE: pairing didn't finish: ${e.message}")
             false
         } finally {
             context.unregisterReceiver(receiver)
         }
+    }
+
+    private fun pairingVariant(variant: Int) = when (variant) {
+        0 -> "a PIN"
+        1 -> "a passkey"
+        2 -> "confirmation of a code"
+        3 -> "consent to pair"
+        4 -> "a passkey to be shown"
+        5 -> "a PIN to be shown"
+        else -> "something else"
+    }
+
+    private fun unbondReason(reason: Int) = when (reason) {
+        1 -> "authentication failed"
+        2 -> "rejected by the camera"
+        3 -> "cancelled"
+        4 -> "camera not reachable"
+        5 -> "discovery in progress"
+        6 -> "timed out"
+        7 -> "too many attempts"
+        8 -> "cancelled by the camera"
+        9 -> "pairing removed"
+        else -> "unknown reason"
     }
 
     private val gattCallback = object : BluetoothGattCallback() {
