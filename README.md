@@ -14,8 +14,8 @@ Requires Android 10 or newer. No Google services, no account.
 
 ## Build
 
-1. Open this folder in Android Studio (Narwhal 2025.1 or newer, which AGP 8.11 needs).
-2. Let Gradle sync. It downloads AGP 8.11, Compose, and libVLC.
+1. Open this folder in an Android Studio version that supports Android Gradle plugin 9.5.
+2. Let Gradle sync. It downloads the plugin, Compose, libVLC and the Android 37.2 SDK.
 3. Plug in your phone with USB debugging on, then press Run.
 
 From a terminal: `./gradlew installDebug`. A local build is signed with your own debug key, so it can't install over a release.
