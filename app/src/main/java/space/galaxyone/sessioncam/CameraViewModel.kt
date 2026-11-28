@@ -15,6 +15,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import space.galaxyone.sessioncam.api.GoProApi
+import space.galaxyone.sessioncam.api.VideoSettings
 import space.galaxyone.sessioncam.ble.GoProBle
 import space.galaxyone.sessioncam.stream.PreviewRelay
 import space.galaxyone.sessioncam.wifi.CameraWifi
@@ -167,6 +168,35 @@ class CameraViewModel(app: Application) : AndroidViewModel(app) {
     fun setMode(mode: GoProApi.Mode) = launchSafe("Mode") { api.setMode(mode); log("Mode → $mode") }
     fun locate(on: Boolean) = launchSafe("Locate") { api.locate(on) }
     fun sleepCamera() = launchSafe("Sleep") { api.sleep(); log("Camera sleeping") }
+
+    // ---------- Video settings ----------
+
+    private val _videoSettings = MutableStateFlow<VideoSettings?>(null)
+    val videoSettings: StateFlow<VideoSettings?> = _videoSettings.asStateFlow()
+
+    private val _settingBusy = MutableStateFlow(false)
+    val settingBusy: StateFlow<Boolean> = _settingBusy.asStateFlow()
+
+    fun loadVideoSettings() = launchSafe("Video settings") {
+        _videoSettings.value = api.videoSettings()
+        _status.value = api.status()
+    }
+
+    fun applySetting(setting: VideoSettings.Setting, option: VideoSettings.Option) = launchSafe(setting.name) {
+        _settingBusy.value = true
+        try {
+            api.changeSetting(setting.id, option.value)
+            delay(500)
+            val updated = api.status()
+            _status.value = updated
+            if (updated.settings[setting.id] == option.value) log("${setting.name} → ${option.label}")
+            else log("${setting.name}: the camera didn't switch to ${option.label}")
+            // Changing settings can interrupt the preview, so ask for it again.
+            if (keepAliveJob?.isActive == true) api.startPreviewStream()
+        } finally {
+            _settingBusy.value = false
+        }
+    }
 
     // ---------- Preview ----------
 

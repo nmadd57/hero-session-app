@@ -14,6 +14,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -69,6 +70,10 @@ fun LiveScreen(vm: CameraViewModel, modifier: Modifier = Modifier) {
                     )
                 }
             }
+            var showSettings by remember { mutableStateOf(false) }
+            OutlinedButton({ showSettings = true }, Modifier.fillMaxWidth()) { Text("Video settings") }
+            if (showSettings) VideoSettingsSheet(vm, onClose = { showSettings = false })
+
             Text(
                 "Preview is low-res and lags ~1 s; that's the camera, not the app.",
                 style = MaterialTheme.typography.bodySmall,

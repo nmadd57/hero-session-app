@@ -39,7 +39,16 @@ class GoProApi(private val networkProvider: () -> Network?) {
     }
 
     /** Subset of /gp/gpControl/status for HERO4 cameras. */
-    data class Status(val recording: Boolean, val batteryLevel: Int?, val videoSecondsLeft: Int?, val raw: JSONObject)
+    data class Status(val recording: Boolean, val batteryLevel: Int?, val videoSecondsLeft: Int?, val raw: JSONObject) {
+        /** Current value of each camera setting, by setting id. */
+        val settings: Map<Int, Int>
+            get() {
+                val json = raw.optJSONObject("settings") ?: return emptyMap()
+                return json.keys().asSequence()
+                    .mapNotNull { key -> key.toIntOrNull()?.let { it to json.optInt(key) } }
+                    .toMap()
+            }
+    }
 
     // ---------- Commands ----------
 
@@ -63,6 +72,13 @@ class GoProApi(private val networkProvider: () -> Network?) {
         val name = URLEncoder.encode(deviceName, "UTF-8")
         runCatching { get("/gp/gpControl/command/wireless/pair/complete?success=1&deviceName=$name") }
     }
+
+    suspend fun videoSettings(): VideoSettings = VideoSettings.parse(JSONObject(get("/gp/gpControl")))
+
+    suspend fun changeSetting(id: Int, value: Int) = get(
+        if (id == VideoSettings.SUB_MODE) "/gp/gpControl/command/sub_mode?mode=${Mode.VIDEO.param}&sub_mode=$value"
+        else "/gp/gpControl/setting/$id/$value"
+    )
 
     suspend fun info(): JSONObject = JSONObject(get("/gp/gpControl/info"))
 
