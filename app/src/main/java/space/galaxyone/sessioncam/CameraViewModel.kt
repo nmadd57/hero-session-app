@@ -23,6 +23,8 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+private const val ATTEMPTS = 5
+
 class CameraViewModel(app: Application) : AndroidViewModel(app) {
 
     private val prefs = app.getSharedPreferences("camera", Context.MODE_PRIVATE)
@@ -43,7 +45,8 @@ class CameraViewModel(app: Application) : AndroidViewModel(app) {
 
     var ssid by prefString("ssid", "")
     var password by prefString("password", "goprohero")
-    private var macAddress by prefString("mac", "")
+    var macAddress by prefString("mac", "")
+        private set
     var lastBleAddress by prefString("ble", "")
 
     private fun prefString(key: String, default: String) =
@@ -87,9 +90,10 @@ class CameraViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---------- Wi-Fi ----------
 
-    fun connectWifi(ssid: String, password: String) {
+    fun connectWifi(ssid: String, password: String, mac: String) {
         this.ssid = ssid
         this.password = password
+        if (mac.isNotBlank()) macAddress = mac.trim()
         wifi.connect(ssid, password)
         statusJob?.cancel()
         statusJob = viewModelScope.launch {
@@ -112,16 +116,33 @@ class CameraViewModel(app: Application) : AndroidViewModel(app) {
         _status.value = null
     }
 
+    /**
+     * The HERO4 Session can have its Wi-Fi up while ignoring requests until it gets a magic
+     * packet, so send one before each attempt.
+     */
     private suspend fun onCameraReachable() {
-        runCatching {
-            val info = api.info().optJSONObject("info")
-            val model = info?.optString("model_name")
-            val fw = info?.optString("firmware_version")
-            info?.optString("ap_mac")?.takeIf { it.isNotBlank() }?.let { macAddress = it }
-            log("Camera: $model, firmware $fw")
-            // The HERO4 Session wants a magic packet before it acts on commands.
-            if (macAddress.isNotBlank()) WakeOnLan.send(macAddress, wifi.network.value)
-        }.onFailure { log("Camera not answering on ${GoProApi.HOST}: ${it.message}") }
+        if (macAddress.isBlank()) log("No camera MAC saved, so no wake packet can be sent. Enter it under Camera MAC.")
+        var failure: String? = null
+        for (attempt in 1..ATTEMPTS) {
+            if (macAddress.isNotBlank()) {
+                runCatching { WakeOnLan.send(macAddress, wifi.network.value) }
+                    .onFailure { log("Wake packet failed: ${it.message}") }
+                delay(1_000)
+            }
+            try {
+                val info = api.info().optJSONObject("info")
+                info?.optString("ap_mac")?.takeIf { it.isNotBlank() }?.let { macAddress = it }
+                log("Camera: ${info?.optString("model_name")}, firmware ${info?.optString("firmware_version")}")
+                return
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                failure = e.message
+                if (wifi.network.value == null) break
+                log("No answer from camera (attempt $attempt of $ATTEMPTS)")
+            }
+        }
+        log("Camera not answering on ${GoProApi.HOST}: $failure")
     }
 
     fun pair(pin: String) = launchSafe("Pairing") {
@@ -130,9 +151,10 @@ class CameraViewModel(app: Application) : AndroidViewModel(app) {
         onCameraReachable()
     }
 
-    fun wakeOverWifi() = launchSafe("Wake-on-LAN") {
+    fun wakeOverWifi(mac: String) = launchSafe("Wake-on-LAN") {
+        if (mac.isNotBlank()) macAddress = mac.trim()
         if (macAddress.isBlank()) {
-            log("Wake-on-LAN: connect over Wi-Fi once first so the camera's MAC is known")
+            log("Wake-on-LAN: enter the camera's MAC under Camera MAC")
             return@launchSafe
         }
         WakeOnLan.send(macAddress, wifi.network.value)

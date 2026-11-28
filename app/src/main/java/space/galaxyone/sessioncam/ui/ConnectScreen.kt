@@ -52,6 +52,8 @@ fun ConnectScreen(vm: CameraViewModel, modifier: Modifier = Modifier) {
     var ssid by remember { mutableStateOf(vm.ssid) }
     var password by remember { mutableStateOf(vm.password) }
     var pin by remember { mutableStateOf("") }
+    // Re-read when the status changes, so an address learned from the camera shows up.
+    var mac by remember(status == null) { mutableStateOf(vm.macAddress) }
     val clipboard = LocalClipboardManager.current
 
     Column(
@@ -99,10 +101,15 @@ fun ConnectScreen(vm: CameraViewModel, modifier: Modifier = Modifier) {
                     visualTransformation = PasswordVisualTransformation(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                 )
+                OutlinedTextField(
+                    mac, { mac = it }, Modifier.fillMaxWidth(), singleLine = true,
+                    label = { Text("Camera MAC (needed to wake it)") },
+                    supportingText = { Text("Filled in once the camera answers") },
+                )
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (network == null) Button({ vm.connectWifi(ssid.trim(), password) }, enabled = ssid.isNotBlank()) { Text("Connect") }
+                    if (network == null) Button({ vm.connectWifi(ssid.trim(), password, mac) }, enabled = ssid.isNotBlank()) { Text("Connect") }
                     else OutlinedButton({ vm.disconnectWifi() }) { Text("Disconnect") }
-                    OutlinedButton({ vm.wakeOverWifi() }) { Text("Wake (Wi-Fi)") }
+                    OutlinedButton({ vm.wakeOverWifi(mac) }) { Text("Wake (Wi-Fi)") }
                     if (network != null) OutlinedButton({ vm.sleepCamera() }) { Text("Sleep") }
                 }
                 if (network != null) {
