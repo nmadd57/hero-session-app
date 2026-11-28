@@ -34,7 +34,7 @@ import org.videolan.libvlc.MediaPlayer
 import org.videolan.libvlc.util.VLCVideoLayout
 import space.galaxyone.sessioncam.CameraViewModel
 import space.galaxyone.sessioncam.api.GoProApi
-import space.galaxyone.sessioncam.stream.PreviewKeepAlive
+import space.galaxyone.sessioncam.stream.PreviewRelay
 
 @Composable
 fun LiveScreen(vm: CameraViewModel, modifier: Modifier = Modifier) {
@@ -77,19 +77,28 @@ fun LiveScreen(vm: CameraViewModel, modifier: Modifier = Modifier) {
     }
 }
 
-/** libVLC listens on UDP 8554; the camera streams MPEG-TS there once gpStream is started. */
+/** PreviewRelay forwards the camera's MPEG-TS stream to libVLC on localhost. */
 @Composable
 private fun PreviewPlayer(vm: CameraViewModel, modifier: Modifier) {
     val context = LocalContext.current
     val layout = remember { VLCVideoLayout(context).apply { keepScreenOn = true } }
 
     DisposableEffect(layout) {
-        val libVlc = LibVLC(context, arrayListOf("--network-caching=150", "--clock-jitter=0", "--clock-synchro=0"))
+        val libVlc = LibVLC(context, arrayListOf("--network-caching=300"))
         val player = MediaPlayer(libVlc)
         player.attachViews(layout, null, false, false)
-        val media = Media(libVlc, Uri.parse("udp://@:${PreviewKeepAlive.STREAM_PORT}")).apply {
+        var videoShown = false
+        player.setEventListener { event ->
+            if (event.type == MediaPlayer.Event.Vout && event.voutCount > 0 && !videoShown) {
+                videoShown = true
+                vm.log("Player: video output started")
+            }
+            if (event.type == MediaPlayer.Event.EncounteredError) vm.log("Player: playback error")
+        }
+        val media = Media(libVlc, Uri.parse("udp://@127.0.0.1:${PreviewRelay.PLAYER_PORT}")).apply {
             setHWDecoderEnabled(true, false)
-            addOption(":network-caching=150")
+            addOption(":network-caching=300")
+            addOption(":demux=ts")
         }
         player.setMedia(media)
         media.release()
@@ -98,6 +107,7 @@ private fun PreviewPlayer(vm: CameraViewModel, modifier: Modifier) {
 
         onDispose {
             vm.stopPreview()
+            player.setEventListener(null)
             player.stop()
             player.detachViews()
             player.release()

@@ -4,7 +4,7 @@ A small Android app for controlling a GoPro HERO4 Session (and other HERO4-era c
 
 - **Bluetooth (optional):** scan, pair, turn the camera's Wi-Fi on, record/stop, sleep
 - **Wi-Fi:** join the camera's access point from inside the app and send all traffic there
-- **Live:** low-latency preview (libVLC on UDP 8554, with the keep-alive the camera needs), record button, video/photo/burst modes
+- **Live:** low-latency preview (UDP 8554 relayed to libVLC, with the keep-alive the camera needs), record button, video/photo/burst modes
 - **Media:** list files with thumbnails, download to `Movies/SessionCam` or `Pictures/SessionCam`
 - **Wake (Wi-Fi):** Wake-on-LAN to the camera, using the MAC address saved from the first connection
 
@@ -44,7 +44,7 @@ Bluetooth is optional. Tap Scan with the camera in pairing mode, then tap the ca
 | `wifi/CameraWifi.kt` | `WifiNetworkSpecifier` + `bindProcessToNetwork` (avoids traffic leaking onto mobile data) |
 | `wifi/WakeOnLan.kt` | Magic packet to 10.5.5.9:9 |
 | `api/GoProApi.kt` | gpControl HTTP API: shutter, mode, status, info, media list, thumbnails, downloads |
-| `stream/PreviewKeepAlive.kt` | `_GPHD_:0:0:2:0.000000` every 2 s, so the preview doesn't stop |
+| `stream/PreviewRelay.kt` | Receives the preview on UDP 8554, forwards it to the player, and sends `_GPHD_:0:0:2:0.000000` every 2.5 s so it doesn't stop |
 | `CameraViewModel.kt` | Wires it all together; saves SSID, password, MAC, and last BLE address |
 | `ui/*.kt` | Compose screens |
 

@@ -7,6 +7,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -15,7 +16,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import space.galaxyone.sessioncam.api.GoProApi
 import space.galaxyone.sessioncam.ble.GoProBle
-import space.galaxyone.sessioncam.stream.PreviewKeepAlive
+import space.galaxyone.sessioncam.stream.PreviewRelay
 import space.galaxyone.sessioncam.wifi.CameraWifi
 import space.galaxyone.sessioncam.wifi.WakeOnLan
 import java.text.SimpleDateFormat
@@ -148,10 +149,18 @@ class CameraViewModel(app: Application) : AndroidViewModel(app) {
     // ---------- Preview ----------
 
     fun startPreview() = launchSafe("Preview") {
+        keepAliveJob?.cancelAndJoin()
+        val network = wifi.network.value
+        if (macAddress.isNotBlank()) WakeOnLan.send(macAddress, network)
+        // Listen before asking the camera to stream.
+        keepAliveJob = launchSafe("Preview relay") {
+            PreviewRelay.run(network) { seconds, packets, bytes ->
+                val clients = _status.value?.raw?.optJSONObject("status")?.opt("31")
+                log("Preview: $packets packets (${bytes / 1024} KB) from camera after ${seconds}s, status 31 = $clients")
+            }
+        }
         api.startPreviewStream()
-        keepAliveJob?.cancel()
-        keepAliveJob = viewModelScope.launch { PreviewKeepAlive.run(wifi.network.value) }
-        log("Preview stream started")
+        log("Preview stream requested")
     }
 
     fun stopPreview() {

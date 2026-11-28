@@ -48,7 +48,7 @@ class GoProApi(private val networkProvider: () -> Network?) {
 
     suspend fun shutter(on: Boolean) = get("/gp/gpControl/command/shutter?p=${if (on) 1 else 0}")
     suspend fun setMode(mode: Mode) = get("/gp/gpControl/command/mode?p=${mode.param}")
-    suspend fun startPreviewStream() = get("/gp/gpControl/execute?p1=gpStream&c1=restart")
+    suspend fun startPreviewStream() = get("/gp/gpControl/execute?p1=gpStream&a1=proto_v2&c1=restart")
     suspend fun stopPreviewStream() = get("/gp/gpControl/execute?p1=gpStream&c1=stop")
     suspend fun locate(on: Boolean) = get("/gp/gpControl/command/system/locate?p=${if (on) 1 else 0}")
     suspend fun sleep() = get("/gp/gpControl/command/system/sleep")
