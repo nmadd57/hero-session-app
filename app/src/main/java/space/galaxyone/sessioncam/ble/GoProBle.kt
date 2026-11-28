@@ -23,6 +23,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -204,14 +205,48 @@ class GoProBle(private val context: Context, private val log: (String) -> Unit) 
         return false
     }
 
-    /** Reads a text value from the camera's Wi-Fi service, or null if that fails. */
+    /**
+     * Reads a text value from the camera's Wi-Fi service. Tries a few times, logging why each
+     * attempt failed, and returns null if none worked.
+     */
     @Suppress("DEPRECATION")
     suspend fun readWifiText(characteristic: UUID): String? {
-        val g = gatt ?: return null
-        val c = g.getService(WIFI_SERVICE)?.getCharacteristic(characteristic) ?: return null
-        lastRead = null
-        if (runOp { g.readCharacteristic(c) } != BluetoothGatt.GATT_SUCCESS) return null
-        return lastRead?.decodeToString()?.trimEnd('\u0000')?.takeIf { it.isNotBlank() }
+        val label = characteristic.toString().take(8)
+        repeat(3) { attempt ->
+            if (attempt > 0) delay(1_500)
+            val g = gatt
+            if (g == null) {
+                log("BLE: can't read $label, not connected")
+                return null
+            }
+            val c = g.getService(WIFI_SERVICE)?.getCharacteristic(characteristic)
+            if (c == null) {
+                log("BLE: $label not listed. Services: ${g.services.joinToString { it.uuid.toString().take(8) }}")
+                rediscover(g)
+            } else {
+                lastRead = null
+                var started = false
+                val status = runOp { g.readCharacteristic(c).also { started = it } }
+                if (status == BluetoothGatt.GATT_SUCCESS) {
+                    lastRead?.decodeToString()?.trimEnd('\u0000')?.takeIf { it.isNotBlank() }?.let { return it }
+                    log("BLE: $label is empty")
+                } else {
+                    val why = when {
+                        !started -> "Android didn't start the read"
+                        status == -1 -> "no answer"
+                        else -> "status $status"
+                    }
+                    log("BLE: reading $label failed: $why")
+                }
+            }
+        }
+        return null
+    }
+
+    private suspend fun rediscover(g: BluetoothGatt) {
+        val ready = CompletableDeferred<Boolean>()
+        servicesReady = ready
+        if (g.discoverServices()) withTimeoutOrNull(10_000) { runCatching { ready.await() } }
     }
 
     fun disconnect() {
@@ -273,7 +308,10 @@ class GoProBle(private val context: Context, private val log: (String) -> Unit) 
                 log("BLE: reading didn't start pairing, asking Android for LE pairing directly")
                 if (!createLeBond(device)) log("BLE: Android wouldn't start pairing")
             }
-            withTimeout(60_000) { result.await() }
+            val paired = withTimeout(60_000) { result.await() }
+            // Let the read that started pairing finish before anything else uses the connection.
+            if (paired) withTimeoutOrNull(5_000) { trigger?.join() }
+            paired
         } catch (e: TimeoutCancellationException) {
             log("BLE: pairing didn't finish in time")
             false

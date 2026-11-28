@@ -151,9 +151,9 @@ class CameraViewModel(app: Application) : AndroidViewModel(app) {
         if (!ble.connect(device)) return false
         lastBleAddress = device.address
 
-        if (!ble.send(GoProBle.WIFI_AP_ON)) log("BLE: couldn't ask the camera to turn Wi-Fi on")
         val name = ble.readWifiText(GoProBle.WIFI_NAME)
-        val passphrase = ble.readWifiText(GoProBle.WIFI_PASSWORD)
+        val passphrase = name?.let { ble.readWifiText(GoProBle.WIFI_PASSWORD) }
+        if (!ble.send(GoProBle.WIFI_AP_ON)) log("BLE: couldn't ask the camera to turn Wi-Fi on")
         if (name == null || passphrase == null) {
             log("BLE: couldn't read the Wi-Fi details. If this keeps happening, forget the camera in Android's Bluetooth settings and set it up again.")
             return false
