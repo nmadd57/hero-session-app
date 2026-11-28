@@ -12,8 +12,8 @@ android {
         applicationId = "space.galaxyone.sessioncam"
         minSdk = 29          // Android 10: needed for WifiNetworkSpecifier
         targetSdk = 35
-        versionCode = 9
-        versionName = "0.1.8"
+        versionCode = 10
+        versionName = "0.1.9"
     }
 
     buildTypes {

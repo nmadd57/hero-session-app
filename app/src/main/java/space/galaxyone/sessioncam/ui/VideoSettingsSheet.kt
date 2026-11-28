@@ -41,7 +41,7 @@ fun VideoSettingsSheet(vm: CameraViewModel, onClose: () -> Unit) {
             Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Text("Video settings", style = MaterialTheme.typography.titleLarge)
+            Text("Camera settings", style = MaterialTheme.typography.titleLarge)
             val settings = schema
             val current = status?.settings.orEmpty()
             val recording = status?.recording == true

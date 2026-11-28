@@ -71,7 +71,7 @@ fun LiveScreen(vm: CameraViewModel, modifier: Modifier = Modifier) {
                 }
             }
             var showSettings by remember { mutableStateOf(false) }
-            OutlinedButton({ showSettings = true }, Modifier.fillMaxWidth()) { Text("Video settings") }
+            OutlinedButton({ showSettings = true }, Modifier.fillMaxWidth()) { Text("Camera settings") }
             if (showSettings) VideoSettingsSheet(vm, onClose = { showSettings = false })
 
             Text(

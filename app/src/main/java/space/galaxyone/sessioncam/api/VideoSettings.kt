@@ -4,8 +4,8 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * The video settings the connected camera offers, read from its own /gp/gpControl description,
- * so names, values and allowed combinations match its firmware.
+ * The video settings the connected camera offers (plus its beep volume), read from its own
+ * /gp/gpControl description, so names, values and allowed combinations match its firmware.
  */
 class VideoSettings(val settings: List<Setting>, private val rules: List<Rule>) {
 
@@ -30,10 +30,16 @@ class VideoSettings(val settings: List<Setting>, private val rules: List<Rule>) 
         /** The power-on default sub mode, which would only duplicate [SUB_MODE] in the list. */
         private const val DEFAULT_SUB_MODE = 1
 
+        /** Beep volume, which the camera lists under its setup settings. */
+        private const val BEEPS = 56
+
         fun parse(json: JSONObject): VideoSettings {
-            val video = json.getJSONArray("modes").objects().first { it.optString("path_segment") == "video" }
-            val settings = video.getJSONArray("settings").objects()
-                .filter { it.getInt("id") != DEFAULT_SUB_MODE }
+            val modes = json.getJSONArray("modes").objects()
+            fun settingsOf(mode: String) =
+                modes.firstOrNull { it.optString("path_segment") == mode }?.getJSONArray("settings")?.objects().orEmpty()
+            val video = settingsOf("video").filter { it.getInt("id") != DEFAULT_SUB_MODE }
+            val beeps = settingsOf("setup").filter { it.getInt("id") == BEEPS }
+            val settings = (video + beeps)
                 .map { s ->
                     Setting(
                         s.getInt("id"),
