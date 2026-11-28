@@ -5,19 +5,22 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -34,9 +37,10 @@ import org.videolan.libvlc.Media
 import org.videolan.libvlc.MediaPlayer
 import org.videolan.libvlc.util.VLCVideoLayout
 import space.galaxyone.sessioncam.CameraViewModel
-import space.galaxyone.sessioncam.api.GoProApi
+import space.galaxyone.sessioncam.api.CaptureMode
 import space.galaxyone.sessioncam.stream.PreviewRelay
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun LiveScreen(vm: CameraViewModel, modifier: Modifier = Modifier) {
     val network by vm.wifi.network.collectAsState()
@@ -49,30 +53,50 @@ fun LiveScreen(vm: CameraViewModel, modifier: Modifier = Modifier) {
         return
     }
 
+    LaunchedEffect(network) { vm.loadSchema() }
+    val schema by vm.schema.collectAsState()
+    val busy by vm.settingBusy.collectAsState()
+
     Column(modifier.fillMaxSize()) {
         PreviewPlayer(vm, Modifier.fillMaxWidth().aspectRatio(16f / 9f).background(Color.Black))
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(
+            Modifier.verticalScroll(rememberScrollState()).padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
             val recording = status?.recording == true
+            val mode = status?.let { CaptureMode.from(it) }
             Button(
                 onClick = { vm.shutter(!recording) },
                 modifier = Modifier.fillMaxWidth(),
                 colors = if (recording) ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
                 else ButtonDefaults.buttonColors(),
-            ) { Text(if (recording) "Stop recording" else "Record / shoot") }
+            ) {
+                Text(
+                    when {
+                        recording -> "Stop"
+                        mode == CaptureMode.PHOTO || mode == CaptureMode.BURST -> "Shoot"
+                        else -> "Record"
+                    }
+                )
+            }
 
-            var mode by remember { mutableStateOf(GoProApi.Mode.VIDEO) }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                GoProApi.Mode.entries.forEach { m ->
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                CaptureMode.entries.forEach { m ->
                     FilterChip(
                         selected = mode == m,
-                        onClick = { mode = m; vm.setMode(m) },
-                        label = { Text(m.name.lowercase().replaceFirstChar { it.uppercase() }) },
+                        onClick = { vm.setCaptureMode(m) },
+                        enabled = !busy && !recording,
+                        label = { Text(m.label) },
                     )
                 }
             }
-            var showSettings by remember { mutableStateOf(false) }
-            OutlinedButton({ showSettings = true }, Modifier.fillMaxWidth()) { Text("Camera settings") }
-            if (showSettings) VideoSettingsSheet(vm, onClose = { showSettings = false })
+
+            val loaded = schema
+            if (loaded != null && mode != null) {
+                Text("${mode.label} settings", style = MaterialTheme.typography.titleMedium)
+                if (recording) Text("Stop recording to change settings.")
+                SettingsList(vm, loaded, loaded.captureSettings(mode.section))
+            }
 
             Text(
                 "Preview is low-res and lags ~1 s; that's the camera, not the app.",

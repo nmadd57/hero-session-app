@@ -15,6 +15,7 @@ import java.net.InetSocketAddress
 import java.net.Socket
 import java.net.URL
 import java.net.URLEncoder
+import java.util.Calendar
 
 /**
  * HERO4-generation "gpControl" HTTP API (HERO4 Black/Silver/Session, HERO5 Session).
@@ -26,9 +27,11 @@ class GoProApi(private val networkProvider: () -> Network?) {
         const val HOST = "10.5.5.9"
         private const val BASE = "http://$HOST"
         private const val MEDIA = "http://$HOST:8080/videos/DCIM"
-    }
 
-    enum class Mode(val param: Int) { VIDEO(0), PHOTO(1), MULTISHOT(2) }
+        private val WIFI_TEXT = Regex("[A-Za-z0-9_@-]{8,32}")
+        fun isValidWifiName(name: String) = WIFI_TEXT.matches(name)
+        fun isValidWifiPassword(password: String) = WIFI_TEXT.matches(password) && password != "goprohero"
+    }
 
     data class MediaItem(val folder: String, val name: String, val sizeBytes: Long, val hasLowRes: Boolean) {
         val url get() = "$MEDIA/$folder/$name"
@@ -40,6 +43,10 @@ class GoProApi(private val networkProvider: () -> Network?) {
 
     /** Subset of /gp/gpControl/status for HERO4 cameras. */
     data class Status(val recording: Boolean, val batteryLevel: Int?, val videoSecondsLeft: Int?, val raw: JSONObject) {
+        /** Current camera mode: 0 video, 1 photo, 2 multi-shot. */
+        val mode: Int?
+            get() = raw.optJSONObject("status")?.optInt("43", -1)?.takeIf { it >= 0 }
+
         /** Current value of each camera setting, by setting id. */
         val settings: Map<Int, Int>
             get() {
@@ -53,7 +60,8 @@ class GoProApi(private val networkProvider: () -> Network?) {
     // ---------- Commands ----------
 
     suspend fun shutter(on: Boolean) = get("/gp/gpControl/command/shutter?p=${if (on) 1 else 0}")
-    suspend fun setMode(mode: Mode) = get("/gp/gpControl/command/mode?p=${mode.param}")
+    suspend fun setCaptureMode(mode: CaptureMode) =
+        get("/gp/gpControl/command/sub_mode?mode=${mode.mode}&sub_mode=${mode.subMode}")
     suspend fun startPreviewStream() = get("/gp/gpControl/execute?p1=gpStream&a1=proto_v2&c1=restart")
     suspend fun stopPreviewStream() = get("/gp/gpControl/execute?p1=gpStream&c1=stop")
     suspend fun locate(on: Boolean) = get("/gp/gpControl/command/system/locate?p=${if (on) 1 else 0}")
@@ -73,12 +81,24 @@ class GoProApi(private val networkProvider: () -> Network?) {
         runCatching { get("/gp/gpControl/command/wireless/pair/complete?success=1&deviceName=$name") }
     }
 
-    suspend fun videoSettings(): VideoSettings = VideoSettings.parse(JSONObject(get("/gp/gpControl")))
+    suspend fun schema(): CameraSchema = CameraSchema.parse(JSONObject(get("/gp/gpControl")))
 
-    suspend fun changeSetting(id: Int, value: Int) = get(
-        if (id == VideoSettings.SUB_MODE) "/gp/gpControl/command/sub_mode?mode=${Mode.VIDEO.param}&sub_mode=$value"
-        else "/gp/gpControl/setting/$id/$value"
-    )
+    suspend fun changeSetting(id: Int, value: Int) = get("/gp/gpControl/setting/$id/$value")
+
+    /** The camera takes year (two digits), month, day, hour, minute and second as one byte each. */
+    suspend fun setClock(time: Calendar) {
+        val fields = listOf(
+            time[Calendar.YEAR] % 100, time[Calendar.MONTH] + 1, time[Calendar.DAY_OF_MONTH],
+            time[Calendar.HOUR_OF_DAY], time[Calendar.MINUTE], time[Calendar.SECOND],
+        )
+        get("/gp/gpControl/command/setup/date_time?p=" + fields.joinToString("") { "%%%02x".format(it) })
+    }
+
+    suspend fun setWifi(name: String, password: String) {
+        require(isValidWifiName(name) && isValidWifiPassword(password)) { "Name or password not allowed" }
+        // The error for a failed request must not include the password.
+        get("/gp/gpControl/command/wireless/ap/ssid?ssid=$name&pw=$password", label = "Wi-Fi change")
+    }
 
     suspend fun info(): JSONObject = JSONObject(get("/gp/gpControl/info"))
 
@@ -163,13 +183,13 @@ class GoProApi(private val networkProvider: () -> Network?) {
 
     // ---------- Plumbing ----------
 
-    private suspend fun get(path: String): String = withContext(Dispatchers.IO) {
+    private suspend fun get(path: String, label: String = path): String = withContext(Dispatchers.IO) {
         val conn = open(BASE + path)
         try {
             val code = conn.responseCode
             val body = (if (code in 200..299) conn.inputStream else conn.errorStream)
                 ?.bufferedReader()?.use { it.readText() } ?: ""
-            if (code !in 200..299) throw IOException("HTTP $code for $path")
+            if (code !in 200..299) throw IOException("HTTP $code for $label")
             body
         } finally {
             conn.disconnect()

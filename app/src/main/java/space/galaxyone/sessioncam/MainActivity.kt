@@ -14,6 +14,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Videocam
+import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -33,6 +34,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.viewmodel.compose.viewModel
+import space.galaxyone.sessioncam.ui.CameraScreen
 import space.galaxyone.sessioncam.ui.ConnectScreen
 import space.galaxyone.sessioncam.ui.LiveScreen
 import space.galaxyone.sessioncam.ui.MediaScreen
@@ -63,9 +65,10 @@ private fun App(vm: CameraViewModel = viewModel()) {
     Scaffold(
         bottomBar = {
             NavigationBar {
-                NavigationBarItem(tab == 0, { tab = 0 }, { Icon(Icons.Default.Settings, null) }, label = { Text("Connect") })
+                NavigationBarItem(tab == 0, { tab = 0 }, { Icon(Icons.Default.Wifi, null) }, label = { Text("Connect") })
                 NavigationBarItem(tab == 1, { tab = 1 }, { Icon(Icons.Default.Videocam, null) }, label = { Text("Live") })
                 NavigationBarItem(tab == 2, { tab = 2 }, { Icon(Icons.Default.PhotoLibrary, null) }, label = { Text("Media") })
+                NavigationBarItem(tab == 3, { tab = 3 }, { Icon(Icons.Default.Settings, null) }, label = { Text("Camera") })
             }
         }
     ) { padding ->
@@ -73,7 +76,8 @@ private fun App(vm: CameraViewModel = viewModel()) {
         when (tab) {
             0 -> ConnectScreen(vm, m)
             1 -> LiveScreen(vm, m)
-            else -> MediaScreen(vm, m)
+            2 -> MediaScreen(vm, m)
+            else -> CameraScreen(vm, m)
         }
     }
 }
