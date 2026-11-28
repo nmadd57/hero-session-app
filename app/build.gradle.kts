@@ -33,7 +33,7 @@ android {
     }
     packaging {
         // The Bouncy Castle jars each carry the same multi-release metadata paths.
-        resources.excludes += "META-INF/versions/**"
+        resources.excludes += setOf("META-INF/versions/**", "META-INF/LICENSE.md")
     }
 }
 
