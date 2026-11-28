@@ -5,7 +5,9 @@ plugins {
 
 android {
     namespace = "space.galaxyone.sessioncam"
-    compileSdk = 37
+    compileSdk {
+        version = release(37) { minorApiLevel = 2 }
+    }
 
     defaultConfig {
         applicationId = "space.galaxyone.sessioncam"
