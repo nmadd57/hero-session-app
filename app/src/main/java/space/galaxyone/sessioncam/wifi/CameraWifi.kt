@@ -6,6 +6,8 @@ import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
 import android.net.wifi.WifiNetworkSpecifier
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -27,8 +29,13 @@ class CameraWifi(context: Context, private val log: (String) -> Unit) {
     private val _network = MutableStateFlow<Network?>(null)
     val network: StateFlow<Network?> = _network.asStateFlow()
 
-    fun connect(ssid: String, passphrase: String) {
+    private var pending: CompletableDeferred<Boolean>? = null
+
+    /** Asks Android to join the network. The result completes with whether that worked. */
+    fun connect(ssid: String, passphrase: String): Deferred<Boolean> {
         disconnect()
+        val joined = CompletableDeferred<Boolean>()
+        pending = joined
         val specifier = WifiNetworkSpecifier.Builder()
             .setSsid(ssid)
             .setWpa2Passphrase(passphrase)
@@ -44,6 +51,7 @@ class CameraWifi(context: Context, private val log: (String) -> Unit) {
                 cm.bindProcessToNetwork(network)
                 _network.value = network
                 log("Wi-Fi: joined $ssid, traffic bound to camera")
+                joined.complete(true)
             }
 
             override fun onLost(network: Network) {
@@ -55,14 +63,18 @@ class CameraWifi(context: Context, private val log: (String) -> Unit) {
             override fun onUnavailable() {
                 _network.value = null
                 log("Wi-Fi: couldn't join $ssid (wrong password, camera Wi-Fi off, or dialog dismissed)")
+                joined.complete(false)
             }
         }
         callback = cb
         log("Wi-Fi: requesting $ssid…")
         cm.requestNetwork(request, cb, 30_000)
+        return joined
     }
 
     fun disconnect() {
+        pending?.complete(false)
+        pending = null
         callback?.let { runCatching { cm.unregisterNetworkCallback(it) } }
         callback = null
         cm.bindProcessToNetwork(null)

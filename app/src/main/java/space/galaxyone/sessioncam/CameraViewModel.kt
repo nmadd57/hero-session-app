@@ -1,6 +1,7 @@
 package space.galaxyone.sessioncam
 
 import android.app.Application
+import android.bluetooth.BluetoothDevice
 import android.content.Context
 import android.os.Build
 import androidx.lifecycle.AndroidViewModel
@@ -12,8 +13,11 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import space.galaxyone.sessioncam.api.GoProApi
 import space.galaxyone.sessioncam.api.CameraSchema
 import space.galaxyone.sessioncam.api.CaptureMode
@@ -21,12 +25,15 @@ import space.galaxyone.sessioncam.ble.GoProBle
 import space.galaxyone.sessioncam.stream.PreviewRelay
 import space.galaxyone.sessioncam.wifi.CameraWifi
 import space.galaxyone.sessioncam.wifi.WakeOnLan
+import java.security.SecureRandom
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 
 private const val ATTEMPTS = 5
+private const val LOG_LINES = 500
+private const val FALLBACKS = 4
 
 class CameraViewModel(app: Application) : AndroidViewModel(app) {
 
@@ -37,29 +44,39 @@ class CameraViewModel(app: Application) : AndroidViewModel(app) {
 
     fun log(line: String) {
         val t = SimpleDateFormat("HH:mm:ss", Locale.US).format(Date())
-        _log.value = (_log.value + listOf("$t  $line")).takeLast(200)
+        _log.update { (it + "$t  $line").takeLast(LOG_LINES) }
     }
 
     val ble = GoProBle(app) { log(it) }
     val wifi = CameraWifi(app) { log(it) }
     val api = GoProApi { wifi.network.value }
 
-    // ---------- Saved settings ----------
+    // ---------- Saved cameras ----------
 
-    var ssid by prefString("ssid", "")
-    var password by prefString("password", "goprohero")
-    var macAddress by prefString("mac", "")
-        private set
-    var lastBleAddress by prefString("ble", "")
-    private var autoConnectSetting by prefString("auto", "on")
+    private val store = CameraStore(prefs)
+    val cameras: StateFlow<List<SavedCamera>> = store.cameras
 
-    private fun prefString(key: String, default: String) =
-        object : kotlin.properties.ReadWriteProperty<Any?, String> {
-            override fun getValue(thisRef: Any?, property: kotlin.reflect.KProperty<*>) =
-                prefs.getString(key, default) ?: default
-            override fun setValue(thisRef: Any?, property: kotlin.reflect.KProperty<*>, value: String) =
-                prefs.edit().putString(key, value).apply()
-        }
+    private val _activeId = MutableStateFlow<String?>(null)
+    /** The saved camera currently connected over Wi-Fi. */
+    val activeId: StateFlow<String?> = _activeId.asStateFlow()
+
+    /** What the current connection was made with. */
+    private data class Link(val ssid: String = "", val password: String = "", val bleAddress: String = "")
+
+    private var link = Link()
+    private var macAddress = ""
+    val activeSsid get() = link.ssid
+    val activeMac get() = macAddress
+
+    fun rename(id: String, name: String) {
+        val camera = store.get(id) ?: return
+        if (name.isNotBlank()) store.put(camera.copy(name = name.trim()))
+    }
+
+    fun remove(id: String) {
+        if (_activeId.value == id) disconnect()
+        store.remove(id)
+    }
 
     // ---------- Camera state ----------
 
@@ -73,27 +90,16 @@ class CameraViewModel(app: Application) : AndroidViewModel(app) {
     val downloads: StateFlow<Map<String, Float>> = _downloads.asStateFlow()
 
     private var statusJob: Job? = null
+    private var secureJob: Job? = null
     private var keepAliveJob: Job? = null
 
     private fun launchSafe(label: String, block: suspend () -> Unit) = viewModelScope.launch {
         try { block() } catch (e: CancellationException) { throw e } catch (e: Exception) { log("$label failed: ${e.message}") }
     }
 
-    // ---------- BLE ----------
+    // ---------- Connecting ----------
 
-    fun bleScan() = ble.startScan()
-    fun bleConnect(address: String) = launchSafe("BLE connect") {
-        if (ble.connect(address)) lastBleAddress = address
-    }
-    fun bleWifiOn() = launchSafe("BLE Wi-Fi on") { ble.send(GoProBle.WIFI_AP_ON) }
-    fun bleShutter(on: Boolean) = launchSafe("BLE shutter") {
-        ble.send(if (on) GoProBle.SHUTTER_ON else GoProBle.SHUTTER_OFF)
-    }
-    fun bleSleep() = launchSafe("BLE sleep") { ble.send(GoProBle.SLEEP) }
-
-    // ---------- Automatic connection ----------
-
-    private val _autoConnect = MutableStateFlow(autoConnectSetting == "on")
+    private val _autoConnect = MutableStateFlow(prefs.getString("auto", "on") == "on")
     val autoConnect: StateFlow<Boolean> = _autoConnect.asStateFlow()
 
     private val _connecting = MutableStateFlow(false)
@@ -103,7 +109,7 @@ class CameraViewModel(app: Application) : AndroidViewModel(app) {
     private var launched = false
 
     fun setAutoConnect(on: Boolean) {
-        autoConnectSetting = if (on) "on" else "off"
+        prefs.edit().putString("auto", if (on) "on" else "off").apply()
         _autoConnect.value = on
     }
 
@@ -111,92 +117,233 @@ class CameraViewModel(app: Application) : AndroidViewModel(app) {
     fun onAppReady() {
         if (launched) return
         launched = true
-        if (_autoConnect.value) connectAutomatically(allowPairing = false)
+        viewModelScope.launch { keepBatteryCurrent() }
+        if (!_autoConnect.value) return
+        val last = store.get(store.lastId) ?: cameras.value.firstOrNull()
+        if (last != null) connect(last.id)
+        // Nothing saved yet, but the phone may already be paired with a camera.
+        else attempt("Connect") { ble.pairedCameras().firstOrNull()?.let { addDevice(it.address) } }
     }
 
-    /**
-     * Finds the camera over Bluetooth, turns its Wi-Fi on, reads the network name and password,
-     * and joins. With [allowPairing] off, only a camera that's already paired is used, so opening
-     * the app never raises a pairing prompt. If Bluetooth gets nowhere, the saved network is tried.
-     */
-    fun connectAutomatically(allowPairing: Boolean) {
-        if (connectJob?.isActive == true || wifi.network.value != null) return
-        connectJob = launchSafe("Automatic connection") {
+    /** Starts one connection attempt, replacing whatever is connected now. */
+    private fun attempt(label: String, block: suspend () -> Unit) {
+        if (connectJob?.isActive == true || secureJob?.isActive == true) return
+        connectJob = launchSafe(label) {
             _connecting.value = true
             try {
-                if (!joinUsingBluetooth(allowPairing) && ssid.isNotBlank()) {
-                    log("Trying the saved network $ssid")
-                    connectWifi(ssid, password, "")
-                }
+                disconnectWifi()
+                block()
             } finally {
                 _connecting.value = false
             }
         }
     }
 
-    private suspend fun joinUsingBluetooth(allowPairing: Boolean): Boolean {
-        val device = try {
-            ble.pairedCamera(lastBleAddress) ?: if (allowPairing) ble.scanForCamera() else null
-        } catch (e: SecurityException) {
-            log("Bluetooth permission is needed to connect automatically")
-            return false
+    /** Connects to a saved camera: over Bluetooth first, then with the saved Wi-Fi details. */
+    fun connect(id: String) = attempt("Connect") {
+        val camera = store.get(id) ?: return@attempt
+        macAddress = camera.mac
+        ble.disconnect()
+        if (joinSavedOverBluetooth(camera)) return@attempt
+        if (camera.ssid.isBlank()) return@attempt
+        ble.disconnect()
+        for (password in (listOf(camera.password) + camera.fallbackPasswords).distinct().filter { it.isNotBlank() }) {
+            log("Trying the saved Wi-Fi details for ${camera.name}")
+            if (join(Link(camera.ssid, password, camera.bleAddress))) break
         }
-        if (device == null) {
-            log(
-                if (allowPairing) "No camera found over Bluetooth. Start app pairing on the camera and try again."
-                else "No paired camera yet. Tap Connect with Bluetooth to set it up."
-            )
-            return false
-        }
-        if (!ble.connect(device)) return false
-        lastBleAddress = device.address
-
-        val name = ble.readWifiText(GoProBle.WIFI_NAME)
-        val passphrase = name?.let { ble.readWifiText(GoProBle.WIFI_PASSWORD) }
-        if (!ble.send(GoProBle.WIFI_AP_ON)) log("BLE: couldn't ask the camera to turn Wi-Fi on")
-        if (name == null || passphrase == null) {
-            log("BLE: couldn't read the Wi-Fi details. If this keeps happening, forget the camera in Android's Bluetooth settings and set it up again.")
-            return false
-        }
-        log("BLE: camera network is $name")
-        connectWifi(name, passphrase, "")
-        return true
     }
 
-    // ---------- Wi-Fi ----------
+    private suspend fun joinSavedOverBluetooth(camera: SavedCamera): Boolean {
+        // The saved address is tried first; other paired cameras are checked by network name.
+        val candidates = (listOfNotNull(ble.device(camera.bleAddress)) + ble.pairedCameras()).distinctBy { it.address }
+        for (device in candidates) {
+            if (!ble.connect(device)) continue
+            val name = ble.readWifiText(GoProBle.WIFI_NAME)
+            if (name != null && (camera.ssid.isBlank() || name == camera.ssid)) return joinWith(device.address, name)
+            ble.disconnect()
+        }
+        log("Couldn't reach ${camera.name} over Bluetooth")
+        return false
+    }
 
-    fun connectWifi(ssid: String, password: String, mac: String) {
-        this.ssid = ssid
-        this.password = password
-        if (mac.isNotBlank()) macAddress = mac.trim()
-        wifi.connect(ssid, password)
-        statusJob?.cancel()
+    /** With a Bluetooth connection open: reads the password, turns Wi-Fi on and joins. */
+    private suspend fun joinWith(bleAddress: String, ssid: String): Boolean {
+        val password = ble.readWifiText(GoProBle.WIFI_PASSWORD)
+        if (!ble.send(GoProBle.WIFI_AP_ON)) log("BLE: couldn't ask the camera to turn Wi-Fi on")
+        if (password == null) return false
+        log("BLE: camera network is $ssid")
+        return join(Link(ssid, password, bleAddress))
+    }
+
+    /** Scans for a camera to add. With more than one in range, the user picks from the list. */
+    fun addCamera() = attempt("Add camera") {
+        ble.disconnect()
+        ble.startScan()
+        withTimeoutOrNull(20_000) { ble.found.first { it.isNotEmpty() } }
+        delay(3_000) // give any other cameras a chance to appear
+        ble.stopScan()
+        val found = ble.found.value
+        when (found.size) {
+            0 -> log("No camera found over Bluetooth. Start app pairing on the camera and try again.")
+            1 -> addDevice(found.single().address)
+            else -> log("Several cameras found. Tap the one to add.")
+        }
+    }
+
+    fun addFound(address: String) = attempt("Add camera") { addDevice(address) }
+
+    private suspend fun addDevice(address: String) {
+        val device = ble.device(address) ?: return
+        macAddress = ""
+        if (!ble.connect(device)) return
+        val name = ble.readWifiText(GoProBle.WIFI_NAME)
+        if (name == null || !joinWith(device.address, name)) {
+            log("Couldn't finish adding the camera. If this keeps happening, forget it in Android's Bluetooth settings and try again.")
+        }
+    }
+
+    fun connectManually(ssid: String, password: String, mac: String) = attempt("Connect") {
+        ble.disconnect()
+        macAddress = mac.trim().ifBlank { store.find("", ssid, "")?.mac.orEmpty() }
+        join(Link(ssid, password))
+    }
+
+    private suspend fun join(target: Link): Boolean {
+        disconnectWifi()
+        link = target
+        val result = wifi.connect(target.ssid, target.password)
         statusJob = viewModelScope.launch {
             // Wait for the network, then poll status every few seconds.
             wifi.network.collect { net ->
                 if (net == null) return@collect
-                onCameraReachable()
+                if (onCameraReachable()) saveAndSecure()
                 while (isActive && wifi.network.value != null) {
                     runCatching { _status.value = api.status() }
                     delay(3_000)
                 }
             }
         }
+        return withTimeoutOrNull(45_000) { result.await() } ?: false
     }
 
-    fun disconnectWifi() {
+    fun disconnect() {
+        connectJob?.cancel()
+        secureJob?.cancel()
+        disconnectWifi()
+        ble.disconnect()
+    }
+
+    private fun disconnectWifi() {
         statusJob?.cancel()
         stopPreview()
         wifi.disconnect()
         _status.value = null
+        _schema.value = null
+        _activeId.value = null
+    }
+
+    /** Re-reads the battery, and reopens Bluetooth now and then if it drops while on Wi-Fi. */
+    private suspend fun keepBatteryCurrent() {
+        var tick = 0
+        while (true) {
+            delay(30_000)
+            tick++
+            if (connectJob?.isActive == true || secureJob?.isActive == true) continue
+            runCatching {
+                if (ble.isConnected) ble.readBattery()
+                else if (tick % 4 == 0 && wifi.network.value != null) {
+                    val device = ble.device(link.bleAddress)
+                    if (device?.bondState == BluetoothDevice.BOND_BONDED && ble.connect(device) && ble.readWifiText(GoProBle.WIFI_NAME) != link.ssid) ble.disconnect()
+                }
+            }.onFailure { if (it is CancellationException) throw it }
+        }
+    }
+
+    // ---------- Saving and securing ----------
+
+    /** Called once the camera has answered over Wi-Fi. */
+    private fun saveAndSecure() {
+        val known = store.find(macAddress, link.ssid, link.bleAddress)
+        val base = known ?: SavedCamera(name = link.ssid)
+        // Whichever password just worked becomes the main one; the others are kept as fallbacks.
+        val others = (listOf(base.password) + base.fallbackPasswords)
+            .filter { it.isNotBlank() && it != link.password }.distinct().take(FALLBACKS)
+        val camera = base.copy(
+            ssid = link.ssid,
+            password = link.password,
+            fallbackPasswords = others,
+            // A password sent earlier but never confirmed turned out to have been accepted.
+            passwordChanged = base.passwordChanged || (base.password.isNotBlank() && link.password in base.fallbackPasswords),
+            mac = macAddress.ifBlank { base.mac },
+            bleAddress = link.bleAddress.ifBlank { base.bleAddress },
+        )
+        store.put(camera)
+        store.lastId = camera.id
+        _activeId.value = camera.id
+        if (known == null) log("Saved ${camera.name}")
+        if (!camera.passwordChanged) secureJob = launchSafe("Securing the camera") { replacePassword(camera) }
+    }
+
+    /**
+     * Gives the camera a random Wi-Fi password. Only done with Bluetooth connected to the same
+     * camera, because reading the password back is how the change is confirmed and recovered.
+     */
+    private suspend fun replacePassword(camera: SavedCamera) {
+        if (!ble.isConnected || ble.readWifiText(GoProBle.WIFI_NAME) != camera.ssid) {
+            log("The Wi-Fi password is unchanged. Add this camera over Bluetooth to have it replaced.")
+            return
+        }
+        val old = camera.password
+        val new = randomPassword()
+        // Save both before sending, so neither can be lost if the connection drops.
+        store.put(camera.copy(fallbackPasswords = (listOf(new) + camera.fallbackPasswords).take(FALLBACKS)))
+        try {
+            api.setWifi(camera.ssid, new)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            log("Password change request: ${e.message}")
+        }
+        delay(1_500)
+        val reported = ble.readWifiText(GoProBle.WIFI_PASSWORD)
+        if (reported != new) {
+            log(
+                if (reported == old) "The camera kept its old Wi-Fi password"
+                else "Couldn't confirm the new Wi-Fi password; the app will try both"
+            )
+            return
+        }
+        val current = store.get(camera.id) ?: return
+        store.put(current.copy(password = new, passwordChanged = true, fallbackPasswords = listOf(old)))
+        log("Wi-Fi password replaced. Reconnecting…")
+        // Restart the camera's access point so the new password takes effect.
+        disconnectWifi()
+        ble.send(GoProBle.WIFI_AP_OFF)
+        delay(2_000)
+        ble.send(GoProBle.WIFI_AP_ON)
+        delay(3_000)
+        if (!join(Link(camera.ssid, new, link.bleAddress))) {
+            log("The new password didn't connect yet; trying the old one")
+            join(Link(camera.ssid, old, link.bleAddress))
+        }
+    }
+
+    private fun randomPassword(): String {
+        val letters = "abcdefghijkmnpqrstuvwxyz"
+        val digits = "23456789"
+        val random = SecureRandom()
+        while (true) {
+            val password = String(CharArray(12) { (letters + digits)[random.nextInt(letters.length + digits.length)] })
+            if (password.any { it in letters } && password.any { it in digits }) return password
+        }
     }
 
     /**
      * The HERO4 Session can have its Wi-Fi up while ignoring requests until it gets a magic
      * packet, so send one before each attempt.
      */
-    private suspend fun onCameraReachable() {
-        if (macAddress.isBlank()) log("No camera MAC saved, so no wake packet can be sent. Enter it under Camera MAC.")
+    private suspend fun onCameraReachable(): Boolean {
+        if (macAddress.isBlank()) log("No camera MAC saved yet; it will be read from the camera.")
         var failure: String? = null
         for (attempt in 1..ATTEMPTS) {
             if (macAddress.isNotBlank()) {
@@ -208,7 +355,7 @@ class CameraViewModel(app: Application) : AndroidViewModel(app) {
                 val info = api.info().optJSONObject("info")
                 info?.optString("ap_mac")?.takeIf { it.isNotBlank() }?.let { macAddress = it }
                 log("Camera: ${info?.optString("model_name")}, firmware ${info?.optString("firmware_version")}")
-                return
+                return true
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -218,18 +365,18 @@ class CameraViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
         log("Camera not answering on ${GoProApi.HOST}: $failure")
+        return false
     }
 
     fun pair(pin: String) = launchSafe("Pairing") {
         api.pair(pin, Build.MODEL)
         log("Paired with camera")
-        onCameraReachable()
+        if (onCameraReachable() && _activeId.value == null) saveAndSecure()
     }
 
-    fun wakeOverWifi(mac: String) = launchSafe("Wake-on-LAN") {
-        if (mac.isNotBlank()) macAddress = mac.trim()
+    fun wake() = launchSafe("Wake-on-LAN") {
         if (macAddress.isBlank()) {
-            log("Wake-on-LAN: enter the camera's MAC under Camera MAC")
+            log("Wake-on-LAN: the camera's MAC isn't known yet. It can be entered under manual connection.")
             return@launchSafe
         }
         WakeOnLan.send(macAddress, wifi.network.value)
@@ -242,10 +389,14 @@ class CameraViewModel(app: Application) : AndroidViewModel(app) {
     fun syncClock() = launchSafe("Set clock") { api.setClock(Calendar.getInstance()); log("Camera clock set") }
 
     fun changeWifi(name: String, newPassword: String) = launchSafe("Wi-Fi change") {
+        val camera = _activeId.value?.let { store.get(it) }
+        // Remember the new password before sending it, in case the reply never arrives.
+        camera?.let { store.put(it.copy(fallbackPasswords = (listOf(newPassword) + it.fallbackPasswords).take(FALLBACKS))) }
         api.setWifi(name, newPassword)
-        ssid = name
-        password = newPassword
-        disconnectWifi()
+        camera?.let {
+            store.put(it.copy(ssid = name, password = newPassword, passwordChanged = true, fallbackPasswords = listOf(it.password)))
+        }
+        disconnect()
         log("Wi-Fi details changed. Turn the camera's wireless off and on, then connect to $name.")
     }
     fun locate(on: Boolean) = launchSafe("Locate") { api.locate(on) }
@@ -334,8 +485,6 @@ class CameraViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     override fun onCleared() {
-        stopPreview()
-        ble.disconnect()
-        wifi.disconnect()
+        disconnect()
     }
 }

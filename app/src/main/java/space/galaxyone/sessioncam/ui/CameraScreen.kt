@@ -88,7 +88,7 @@ fun CameraScreen(vm: CameraViewModel, modifier: Modifier = Modifier) {
 
 @Composable
 private fun WifiSection(vm: CameraViewModel) {
-    var name by remember { mutableStateOf(vm.ssid) }
+    var name by remember { mutableStateOf(vm.activeSsid) }
     var password by remember { mutableStateOf("") }
     var repeat by remember { mutableStateOf("") }
     var confirming by remember { mutableStateOf(false) }

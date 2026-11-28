@@ -62,9 +62,9 @@ class GoProBle(private val context: Context, private val log: (String) -> Unit) 
         // Single-packet messages: [payload length, command id, param length, param]
         val WIFI_AP_ON = bytes(0x03, 0x17, 0x01, 0x01)
         val WIFI_AP_OFF = bytes(0x03, 0x17, 0x01, 0x00)
-        val SHUTTER_ON = bytes(0x03, 0x01, 0x01, 0x01)
-        val SHUTTER_OFF = bytes(0x03, 0x01, 0x01, 0x00)
-        val SLEEP = bytes(0x01, 0x05)
+
+        private val BATTERY_SERVICE: UUID = UUID.fromString("0000180f-0000-1000-8000-00805f9b34fb")
+        private val BATTERY_LEVEL: UUID = UUID.fromString("00002a19-0000-1000-8000-00805f9b34fb")
 
         private fun bytes(vararg v: Int) = ByteArray(v.size) { v[it].toByte() }
         fun hex(b: ByteArray) = b.joinToString(" ") { "%02X".format(it) }
@@ -96,6 +96,14 @@ class GoProBle(private val context: Context, private val log: (String) -> Unit) 
     private var pendingOp: CompletableDeferred<Int>? = null
     private var servicesReady: CompletableDeferred<Boolean>? = null
     private var lastRead: ByteArray? = null
+    private val connectLock = Mutex()
+
+    private val _battery = MutableStateFlow<Int?>(null)
+    /** Battery charge in percent as last read over Bluetooth, or null while unknown. */
+    val battery: StateFlow<Int?> = _battery.asStateFlow()
+
+    val isConnected: Boolean
+        get() = _state.value == BleState.Ready || _state.value == BleState.NoControlService
 
     /** Devices as the scan reported them, which keeps their LE address type. */
     private val scanned = mutableMapOf<String, BluetoothDevice>()
@@ -137,12 +145,15 @@ class GoProBle(private val context: Context, private val log: (String) -> Unit) 
         if (_state.value == BleState.Scanning) _state.value = BleState.Idle
     }
 
-    /** A camera this phone is already paired with, preferring the one used last. */
-    fun pairedCamera(lastAddress: String): BluetoothDevice? {
-        val paired = adapter?.bondedDevices.orEmpty()
-        return paired.firstOrNull { it.address == lastAddress }
-            ?: paired.firstOrNull { it.name?.startsWith("GoPro", ignoreCase = true) == true }
-    }
+    /** Cameras this phone is already paired with, plus any paired device at one of [knownAddresses]. */
+    fun pairedCameras(knownAddresses: Collection<String> = emptyList()): List<BluetoothDevice> =
+        adapter?.bondedDevices.orEmpty().filter {
+            it.address in knownAddresses || it.name?.startsWith("GoPro", ignoreCase = true) == true
+        }
+
+    /** The device for an address, preferring the scan's copy, which keeps the LE address type. */
+    fun device(address: String): BluetoothDevice? =
+        scanned[address] ?: adapter?.bondedDevices?.firstOrNull { it.address == address }
 
     /** Scans until a camera is heard, or returns null after [timeoutMs]. */
     suspend fun scanForCamera(timeoutMs: Long = 20_000): BluetoothDevice? {
@@ -155,13 +166,10 @@ class GoProBle(private val context: Context, private val log: (String) -> Unit) 
 
     // ---------- Connect + bond + discover ----------
 
-    suspend fun connect(address: String): Boolean {
-        val device = scanned[address] ?: adapter?.getRemoteDevice(address) ?: return false
-        return connect(device)
-    }
-
     /** Connects over LE, pairs if needed, and returns whether the camera is ready to be used. */
-    suspend fun connect(device: BluetoothDevice): Boolean {
+    suspend fun connect(device: BluetoothDevice): Boolean = connectLock.withLock { open(device) }
+
+    private suspend fun open(device: BluetoothDevice): Boolean {
         stopScan()
         disconnect()
         _state.value = BleState.Connecting(device.address)
@@ -190,12 +198,22 @@ class GoProBle(private val context: Context, private val log: (String) -> Unit) 
         if (!hasService) {
             log("BLE: connected, but service 0xFEA6 is missing — camera controls over Bluetooth are unavailable")
             _state.value = BleState.NoControlService
-            return true
+        } else {
+            enableResponses()
+            _state.value = BleState.Ready
+            log("BLE: ready")
         }
-        enableResponses()
-        _state.value = BleState.Ready
-        log("BLE: ready")
+        readBattery()
         return true
+    }
+
+    @Suppress("DEPRECATION")
+    suspend fun readBattery() {
+        val g = gatt ?: return
+        val c = g.getService(BATTERY_SERVICE)?.getCharacteristic(BATTERY_LEVEL) ?: return
+        lastRead = null
+        if (runOp { g.readCharacteristic(c) } != BluetoothGatt.GATT_SUCCESS) return
+        lastRead?.firstOrNull()?.toInt()?.takeIf { it in 0..100 }?.let { _battery.value = it }
     }
 
     private fun fail(message: String): Boolean {
@@ -253,6 +271,7 @@ class GoProBle(private val context: Context, private val log: (String) -> Unit) 
         gatt?.disconnect()
         gatt?.close()
         gatt = null
+        _battery.value = null
         _state.value = BleState.Idle
     }
 
@@ -358,7 +377,8 @@ class GoProBle(private val context: Context, private val log: (String) -> Unit) 
                     log("BLE: disconnected (status $status)")
                     servicesReady?.completeExceptionally(IllegalStateException("disconnected"))
                     pendingOp?.complete(-1)
-                    if (_state.value is BleState.Ready) _state.value = BleState.Idle
+                    _battery.value = null
+                    if (isConnected) _state.value = BleState.Idle
                 }
             }
         }

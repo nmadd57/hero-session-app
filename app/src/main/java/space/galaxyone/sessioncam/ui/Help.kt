@@ -67,14 +67,13 @@ object Help {
 
     val modes = CaptureMode.entries.joinToString("\n\n") { "${it.label}: ${mode(it)}" }
 
-    const val AUTO_CONNECT = "Finds the camera over Bluetooth, turns its Wi-Fi on, reads the network name and " +
-        "password, and joins.\n\nThe first time, start app pairing on the camera, tap the button, and enter the " +
-        "camera's PIN when Android asks. After that the app can connect by itself when it opens.\n\nAndroid may " +
-        "also ask you to approve joining the network."
-    const val WIFI = "The app joins the camera's own Wi-Fi network. Turn the camera's wireless on and choose " +
-        "App first. The network has no internet access, which is normal.\n\nCamera MAC is the camera's " +
-        "hardware address, used to send the wake packet. It's filled in once the camera has answered.\n\n" +
-        "Wake sends that packet by itself."
+    const val CAMERAS = "Add camera finds a camera over Bluetooth, turns its Wi-Fi on, reads the network " +
+        "details and joins.\n\nThe first time, start app pairing on the camera. When Android asks for the PIN, " +
+        "type 00 followed by the camera's 4 digits.\n\nOnce a new camera answers, it's saved and its Wi-Fi " +
+        "password is replaced with a random one. Tap Edit to see the password or rename the camera."
+    const val WIFI = "A backup if Bluetooth doesn't work: join the camera's network by hand. Turn the camera's " +
+        "wireless on and choose App first. The network has no internet access, which is normal.\n\nCamera MAC " +
+        "is optional and is read from the camera once it answers."
     const val PAIRING = "Needed once, before the camera will stream the live preview to this phone. Start app " +
         "pairing on the camera, then enter the 4-digit PIN it shows. The PIN isn't the Wi-Fi password, and " +
         "it expires after a few minutes."

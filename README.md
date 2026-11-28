@@ -26,9 +26,13 @@ Download the APK from the latest release and install it. Pushing a `v*` tag buil
 
 Each build is signed with a new debug key, so uninstall the previous build before installing a newer one. This also clears the saved camera settings.
 
-## Automatic connection
+## Cameras
 
-Start app pairing on the camera, tap **Connect with Bluetooth**, and enter the camera's PIN when Android asks. The app turns the camera's Wi-Fi on, reads its name and password, and joins. After that it connects when it opens (there's a switch to turn that off).
+Start app pairing on the camera, tap **Add camera**, and when Android asks for the PIN type `00` followed by the camera's four digits. The app turns the camera's Wi-Fi on, reads its name and password, and joins.
+
+A camera that answers is saved. If it was reached over Bluetooth, its Wi-Fi password is then replaced with a random one, which the app checks by reading it back from the camera. **Edit** shows the password, renames the camera or removes it. If you're ever locked out, reset the camera's wireless settings.
+
+Several cameras can be saved. The last one used reconnects when the app opens (there's a switch for that).
 
 ## First run
 
