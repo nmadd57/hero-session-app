@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Videocam
@@ -33,6 +34,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import space.galaxyone.sessioncam.ui.AppTheme
 import space.galaxyone.sessioncam.ui.CameraScreen
+import space.galaxyone.sessioncam.ui.CamerasScreen
 import space.galaxyone.sessioncam.ui.ConnectScreen
 import space.galaxyone.sessioncam.ui.LiveScreen
 import space.galaxyone.sessioncam.ui.MediaScreen
@@ -73,18 +75,20 @@ private fun App(vm: CameraViewModel = viewModel()) {
         },
         bottomBar = {
             NavigationBar {
-                NavigationBarItem(tab == 0, { tab = 0 }, { Icon(Icons.Default.Wifi, null) }, label = { Text("Connect") })
-                NavigationBarItem(tab == 1, { tab = 1 }, { Icon(Icons.Default.Videocam, null) }, label = { Text("Live") })
-                NavigationBarItem(tab == 2, { tab = 2 }, { Icon(Icons.Default.PhotoLibrary, null) }, label = { Text("Media") })
-                NavigationBarItem(tab == 3, { tab = 3 }, { Icon(Icons.Default.Settings, null) }, label = { Text("Camera") })
+                NavigationBarItem(tab == 0, { tab = 0 }, { Icon(Icons.Default.PhotoCamera, null) }, label = { Text("Cameras") })
+                NavigationBarItem(tab == 1, { tab = 1 }, { Icon(Icons.Default.Wifi, null) }, label = { Text("Connect") })
+                NavigationBarItem(tab == 2, { tab = 2 }, { Icon(Icons.Default.Videocam, null) }, label = { Text("Live") })
+                NavigationBarItem(tab == 3, { tab = 3 }, { Icon(Icons.Default.PhotoLibrary, null) }, label = { Text("Media") })
+                NavigationBarItem(tab == 4, { tab = 4 }, { Icon(Icons.Default.Settings, null) }, label = { Text("Settings") })
             }
         }
     ) { padding ->
         val m = Modifier.padding(padding)
         when (tab) {
-            0 -> ConnectScreen(vm, m)
-            1 -> LiveScreen(vm, m)
-            2 -> MediaScreen(vm, m)
+            0 -> CamerasScreen(vm, onAddCamera = { tab = 1 }, m)
+            1 -> ConnectScreen(vm, m)
+            2 -> LiveScreen(vm, m)
+            3 -> MediaScreen(vm, m)
             else -> CameraScreen(vm, m)
         }
     }

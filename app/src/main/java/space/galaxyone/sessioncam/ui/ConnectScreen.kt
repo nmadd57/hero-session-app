@@ -18,7 +18,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -36,16 +35,13 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.ScrollState
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.TextButton
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
-import space.galaxyone.sessioncam.SavedCamera
 import space.galaxyone.sessioncam.CameraViewModel
 import space.galaxyone.sessioncam.ble.GoProBle.BleState
 
@@ -55,7 +51,7 @@ fun ConnectScreen(vm: CameraViewModel, modifier: Modifier = Modifier) {
         modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        CamerasCard(vm)
+        AddCameraCard(vm)
         CurrentCameraCard(vm)
         ManualGroup(vm)
         LogSection(vm)
@@ -63,33 +59,15 @@ fun ConnectScreen(vm: CameraViewModel, modifier: Modifier = Modifier) {
     }
 }
 
+/** Finding a camera over Bluetooth and adding it. */
 @Composable
-private fun CamerasCard(vm: CameraViewModel) {
-    val cameras by vm.cameras.collectAsState()
-    val activeId by vm.activeId.collectAsState()
+private fun AddCameraCard(vm: CameraViewModel) {
     val connecting by vm.connecting.collectAsState()
-    val autoConnect by vm.autoConnect.collectAsState()
     val bleState by vm.ble.state.collectAsState()
     val found by vm.ble.found.collectAsState()
-    var editing by remember { mutableStateOf<String?>(null) }
 
-    Panel("Cameras", info = Help.CAMERAS) {
-        if (cameras.isEmpty()) Text("No cameras saved yet.")
-        cameras.forEach { camera ->
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Column(Modifier.weight(1f)) {
-                    Text(camera.name, fontWeight = FontWeight.Bold)
-                    Text(
-                        if (camera.id == activeId) "Connected" else camera.ssid,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = if (camera.id == activeId) MaterialTheme.colorScheme.primary
-                        else MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                AppOutlinedButton({ editing = camera.id }) { Text("Edit") }
-                if (camera.id != activeId) AppButton({ vm.connect(camera.id) }, enabled = !connecting) { Text("Connect") }
-            }
-        }
+    Panel("Add a camera", info = Help.ADD_CAMERA) {
+        Text("Start app pairing on the camera, then search for it.")
         if (connecting) Text("Connecting…")
         when (bleState) {
             BleState.Scanning, BleState.Bonding, is BleState.Error -> Text(bleLabel(bleState))
@@ -101,57 +79,12 @@ private fun CamerasCard(vm: CameraViewModel) {
                 AppOutlinedButton({ vm.addFound(d.address) }, Modifier.fillMaxWidth()) { Text("Add ${d.name}  ${d.address}") }
             }
         }
-        AppButton({ vm.addCamera() }, Modifier.fillMaxWidth(), enabled = !connecting) { Text("Add camera") }
+        AppButton({ vm.addCamera() }, Modifier.fillMaxWidth(), enabled = !connecting) { Text("Search for camera") }
         Text(
             "When Android asks for the PIN, type 00 and then the camera's 4 digits.",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Connect when the app opens", Modifier.weight(1f))
-            Switch(autoConnect, { vm.setAutoConnect(it) })
-        }
     }
-
-    cameras.firstOrNull { it.id == editing }?.let { EditCameraDialog(vm, it) { editing = null } }
-}
-
-@Composable
-private fun EditCameraDialog(vm: CameraViewModel, camera: SavedCamera, onClose: () -> Unit) {
-    var name by remember { mutableStateOf(camera.name) }
-    var showPassword by remember { mutableStateOf(false) }
-    var removing by remember { mutableStateOf(false) }
-    val clipboard = LocalClipboardManager.current
-
-    AlertDialog(
-        onDismissRequest = onClose,
-        title = { Text(if (removing) "Remove ${camera.name}?" else "Edit camera") },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                if (removing) {
-                    Text("Note the Wi-Fi password first if you may need it. The phone stays paired over Bluetooth until you forget it in Android's settings.")
-                } else {
-                    OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), label = { Text("Name") }, singleLine = true)
-                }
-                Text("Network: ${camera.ssid}")
-                Text("Password: ${if (showPassword) camera.password else "••••••••"}")
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    AppOutlinedButton({ showPassword = !showPassword }) { Text(if (showPassword) "Hide" else "Show") }
-                    AppOutlinedButton({ clipboard.setText(AnnotatedString(camera.password)) }) { Text("Copy") }
-                }
-                if (showPassword && camera.fallbackPasswords.isNotEmpty()) {
-                    Text("Also kept: ${camera.fallbackPasswords.joinToString()}", style = MaterialTheme.typography.bodySmall)
-                }
-                if (!removing) TextButton({ removing = true }) { Text("Remove this camera") }
-            }
-        },
-        confirmButton = {
-            TextButton({
-                if (removing) vm.remove(camera.id) else vm.rename(camera.id, name)
-                onClose()
-            }) { Text(if (removing) "Remove" else "Save") }
-        },
-        dismissButton = { TextButton(onClose) { Text("Cancel") } },
-    )
 }
 
 /** Status and controls for the camera in use. */

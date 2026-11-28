@@ -5,7 +5,7 @@ A small Android app for controlling a GoPro HERO4 Session (and other HERO4-era c
 - **Bluetooth (optional):** scan, pair, turn the camera's Wi-Fi on, record/stop, sleep
 - **Wi-Fi:** join the camera's access point from inside the app and send all traffic there
 - **Live:** low-latency preview (UDP 8554 relayed to libVLC, with the keep-alive the camera needs), record button, video/looping/photo/burst/time lapse modes with each mode's settings
-- **Camera:** orientation, default mode, LED, beeps, video format, preview stream quality, clock, locate, power off, and the camera's Wi-Fi name and password
+- **Settings:** orientation, default mode, LED, beeps, video format, preview stream quality, clock, locate, power off, and the camera's Wi-Fi name and password
 - **Help:** an ⓘ button next to each setting explains what it does
 - **Media:** list files with thumbnails, tap a video to play it from the camera without downloading, download to `Movies/SessionCam` or `Pictures/SessionCam`
 - **Wake (Wi-Fi):** Wake-on-LAN to the camera, using the MAC address saved from the first connection
@@ -28,9 +28,9 @@ Each build is signed with a new debug key, so uninstall the previous build befor
 
 ## Cameras
 
-Start app pairing on the camera, tap **Add camera**, and when Android asks for the PIN type `00` followed by the camera's four digits. The app turns the camera's Wi-Fi on, reads its name and password, and joins.
+Saved cameras are on the **Cameras** screen. To add one, tap **Add camera** there, start app pairing on the camera, tap **Search for camera**, and when Android asks for the PIN type `00` followed by the camera's four digits. The app turns the camera's Wi-Fi on, reads its name and password, and joins.
 
-A camera that answers is saved. If it was reached over Bluetooth, its Wi-Fi password is then replaced with a random one, which the app checks by reading it back from the camera. **Edit** shows the password, renames the camera or removes it. If you're ever locked out, reset the camera's wireless settings.
+A camera that answers is saved. If it was reached over Bluetooth, its Wi-Fi password is then replaced with a random one, which the app checks by reading it back from the camera. **Edit** on the Cameras screen shows the password, renames the camera or removes it. If you're ever locked out, reset the camera's wireless settings.
 
 Several cameras can be saved. The last one used reconnects when the app opens (there's a switch for that).
 

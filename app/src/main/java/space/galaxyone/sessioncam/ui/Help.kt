@@ -67,10 +67,10 @@ object Help {
 
     val modes = CaptureMode.entries.joinToString("\n\n") { "${it.label}: ${mode(it)}" }
 
-    const val CAMERAS = "Add camera finds a camera over Bluetooth, turns its Wi-Fi on, reads the network " +
-        "details and joins.\n\nThe first time, start app pairing on the camera. When Android asks for the PIN, " +
-        "type 00 followed by the camera's 4 digits.\n\nOnce a new camera answers, it's saved and its Wi-Fi " +
-        "password is replaced with a random one. Tap Edit to see the password or rename the camera."
+    const val ADD_CAMERA = "Finds the camera over Bluetooth, turns its Wi-Fi on, reads the network details " +
+        "and joins.\n\nThe first time, start app pairing on the camera. When Android asks for the PIN, type 00 " +
+        "followed by the camera's 4 digits.\n\nOnce a new camera answers, it's saved to the Cameras screen and " +
+        "its Wi-Fi password is replaced with a random one."
     const val WIFI = "A backup if Bluetooth doesn't work: join the camera's network by hand. Turn the camera's " +
         "wireless on and choose App first. The network has no internet access, which is normal.\n\nCamera MAC " +
         "is optional and is read from the camera once it answers."
