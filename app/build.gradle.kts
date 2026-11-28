@@ -13,8 +13,8 @@ android {
         applicationId = "space.galaxyone.sessioncam"
         minSdk = 29          // Android 10: needed for WifiNetworkSpecifier
         targetSdk = 35
-        versionCode = 21
-        versionName = "0.6.0"
+        versionCode = 22
+        versionName = "0.6.1"
     }
 
     buildTypes {
@@ -50,6 +50,11 @@ dependencies {
 
     // TLS 1.0/1.1 for camera pairing, which Android's own library drops on newer releases.
     implementation("org.bouncycastle:bctls-jdk18on:1.87")
+
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.11.0")
+    // The real org.json; Android's stub in unit tests only throws.
+    testImplementation("org.json:json:20260814")
 
     // Plays the camera's MPEG-TS live preview over UDP.
     implementation("org.videolan.android:libvlc-all:3.7.8")

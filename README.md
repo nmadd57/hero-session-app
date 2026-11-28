@@ -20,6 +20,10 @@ Requires Android 10 or newer. No Google services, no account.
 
 From a terminal: `./gradlew installDebug`. A local build is signed with your own debug key, so it can't install over a release.
 
+### Tests
+
+`./gradlew testDebugUnitTest` runs the unit tests (no phone or camera needed). GitHub Actions runs them before every build, so a failing test blocks a release.
+
 ### Prebuilt APK
 
 Download the APK from the latest release and install it. Pushing a `v*` tag builds a release (non-debuggable) APK and publishes it (`.github/workflows/build.yml`). Pushes to `main` and pull requests only build an unsigned APK to check that it compiles.

@@ -33,7 +33,6 @@ import java.util.Locale
 
 private const val ATTEMPTS = 5
 private const val LOG_LINES = 500
-private const val FALLBACKS = 4
 
 class CameraViewModel(app: Application) : AndroidViewModel(app) {
 
@@ -147,7 +146,7 @@ class CameraViewModel(app: Application) : AndroidViewModel(app) {
         if (joinSavedOverBluetooth(camera)) return@attempt
         if (camera.ssid.isBlank()) return@attempt
         ble.disconnect()
-        for (password in (listOf(camera.password) + camera.fallbackPasswords).distinct().filter { it.isNotBlank() }) {
+        for (password in camera.passwordsToTry()) {
             log("Trying the saved Wi-Fi details for ${camera.name}")
             if (join(Link(camera.ssid, password, camera.bleAddress))) break
         }
@@ -265,18 +264,7 @@ class CameraViewModel(app: Application) : AndroidViewModel(app) {
     private fun saveAndSecure() {
         val known = store.find(macAddress, link.ssid, link.bleAddress)
         val base = known ?: SavedCamera(name = link.ssid)
-        // Whichever password just worked becomes the main one; the others are kept as fallbacks.
-        val others = (listOf(base.password) + base.fallbackPasswords)
-            .filter { it.isNotBlank() && it != link.password }.distinct().take(FALLBACKS)
-        val camera = base.copy(
-            ssid = link.ssid,
-            password = link.password,
-            fallbackPasswords = others,
-            // A password sent earlier but never confirmed turned out to have been accepted.
-            passwordChanged = base.passwordChanged || (base.password.isNotBlank() && link.password in base.fallbackPasswords),
-            mac = macAddress.ifBlank { base.mac },
-            bleAddress = link.bleAddress.ifBlank { base.bleAddress },
-        )
+        val camera = base.connectedWith(link.ssid, link.password, macAddress, link.bleAddress)
         store.put(camera)
         store.lastId = camera.id
         _activeId.value = camera.id
@@ -294,9 +282,9 @@ class CameraViewModel(app: Application) : AndroidViewModel(app) {
             return
         }
         val old = camera.password
-        val new = randomPassword()
+        val new = generateWifiPassword(SecureRandom())
         // Save both before sending, so neither can be lost if the connection drops.
-        store.put(camera.copy(fallbackPasswords = (listOf(new) + camera.fallbackPasswords).take(FALLBACKS)))
+        store.put(camera.withPendingPassword(new))
         try {
             api.setWifi(camera.ssid, new)
         } catch (e: CancellationException) {
@@ -314,7 +302,7 @@ class CameraViewModel(app: Application) : AndroidViewModel(app) {
             return
         }
         val current = store.get(camera.id) ?: return
-        store.put(current.copy(password = new, passwordChanged = true, fallbackPasswords = listOf(old)))
+        store.put(current.changedTo(new))
         log("Wi-Fi password replaced. Reconnecting…")
         // Restart the camera's access point so the new password takes effect.
         disconnectWifi()
@@ -325,16 +313,6 @@ class CameraViewModel(app: Application) : AndroidViewModel(app) {
         if (!join(Link(camera.ssid, new, link.bleAddress))) {
             log("The new password didn't connect yet; trying the old one")
             join(Link(camera.ssid, old, link.bleAddress))
-        }
-    }
-
-    private fun randomPassword(): String {
-        val letters = "abcdefghijkmnpqrstuvwxyz"
-        val digits = "23456789"
-        val random = SecureRandom()
-        while (true) {
-            val password = String(CharArray(12) { (letters + digits)[random.nextInt(letters.length + digits.length)] })
-            if (password.any { it in letters } && password.any { it in digits }) return password
         }
     }
 
@@ -391,11 +369,9 @@ class CameraViewModel(app: Application) : AndroidViewModel(app) {
     fun changeWifi(name: String, newPassword: String) = launchSafe("Wi-Fi change") {
         val camera = _activeId.value?.let { store.get(it) }
         // Remember the new password before sending it, in case the reply never arrives.
-        camera?.let { store.put(it.copy(fallbackPasswords = (listOf(newPassword) + it.fallbackPasswords).take(FALLBACKS))) }
+        camera?.let { store.put(it.withPendingPassword(newPassword)) }
         api.setWifi(name, newPassword)
-        camera?.let {
-            store.put(it.copy(ssid = name, password = newPassword, passwordChanged = true, fallbackPasswords = listOf(it.password)))
-        }
+        camera?.let { store.put(it.changedTo(newPassword, name)) }
         disconnect()
         log("Wi-Fi details changed. Turn the camera's wireless off and on, then connect to $name.")
     }

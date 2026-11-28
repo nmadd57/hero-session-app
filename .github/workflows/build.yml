@@ -30,7 +30,15 @@ jobs:
           java-version: "17"
           cache: gradle
       # The Android SDK is preinstalled on the runner; AGP fetches any missing components.
-      - run: ./gradlew --no-daemon assembleRelease
+      # A failing test stops here, so nothing is released.
+      - run: ./gradlew --no-daemon testDebugUnitTest assembleRelease
+      - name: Keep the test report
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-report
+          path: app/build/reports/tests
+          if-no-files-found: ignore
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: SessionCam-unsigned-${{ github.sha }}

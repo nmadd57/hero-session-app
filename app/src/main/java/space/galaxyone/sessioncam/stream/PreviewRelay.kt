@@ -5,6 +5,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 import space.galaxyone.sessioncam.api.GoProApi
+import java.io.IOException
 import java.net.DatagramPacket
 import java.net.DatagramSocket
 import java.net.InetAddress
@@ -33,10 +34,11 @@ object PreviewRelay {
 
     suspend fun run(network: Network?, onReport: (seconds: Int, packets: Long, bytes: Long) -> Unit) =
         withContext(Dispatchers.IO) {
+            val cameraNetwork = network ?: throw IOException("Not connected to the camera")
             DatagramSocket(null).use { camera ->
                 camera.reuseAddress = true
                 camera.bind(InetSocketAddress(CAMERA_PORT))
-                network?.bindSocket(camera)
+                cameraNetwork.bindSocket(camera)
                 camera.soTimeout = 500
                 DatagramSocket().use { player ->
                     val keepAlive = DatagramPacket(
@@ -79,7 +81,7 @@ object PreviewRelay {
         }
 
     /** How many bytes precede the TS data: the camera's header if the datagram has one, else none. */
-    private fun headerLength(datagram: ByteArray, length: Int): Int =
+    internal fun headerLength(datagram: ByteArray, length: Int): Int =
         if (length > CAMERA_HEADER_BYTES && length % TS_PACKET_BYTES == CAMERA_HEADER_BYTES &&
             datagram[CAMERA_HEADER_BYTES] == TS_SYNC
         ) CAMERA_HEADER_BYTES else 0

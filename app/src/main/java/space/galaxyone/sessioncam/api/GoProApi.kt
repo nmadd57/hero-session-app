@@ -12,7 +12,6 @@ import org.json.JSONObject
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.InetSocketAddress
-import java.net.Socket
 import java.net.URL
 import java.net.URLEncoder
 import java.util.Calendar
@@ -27,6 +26,25 @@ class GoProApi(private val networkProvider: () -> Network?) {
         const val HOST = "10.5.5.9"
         private const val BASE = "http://$HOST"
         private const val MEDIA = "http://$HOST:8080/videos/DCIM"
+
+        /** Reads /gp/gpMediaList: folders ("d") of files ("fs"), newest name first. */
+        internal fun parseMediaList(json: JSONObject): List<MediaItem> {
+            val out = mutableListOf<MediaItem>()
+            val media = json.optJSONArray("media") ?: return out
+            for (i in 0 until media.length()) {
+                val dir = media.getJSONObject(i)
+                val folder = dir.getString("d")
+                val files = dir.optJSONArray("fs") ?: continue
+                for (j in 0 until files.length()) {
+                    val f = files.getJSONObject(j)
+                    out += MediaItem(
+                        folder, f.getString("n"), f.optString("s", "0").toLongOrNull() ?: 0L,
+                        hasLowRes = (f.optString("ls", "-1").toLongOrNull() ?: -1L) > 0, // ls = .LRV size
+                    )
+                }
+            }
+            return out.sortedByDescending { it.name }
+        }
 
         private val WIFI_TEXT = Regex("[A-Za-z0-9_@-]{8,32}")
         fun isValidWifiName(name: String) = WIFI_TEXT.matches(name)
@@ -113,24 +131,7 @@ class GoProApi(private val networkProvider: () -> Network?) {
         )
     }
 
-    suspend fun mediaList(): List<MediaItem> {
-        val json = JSONObject(get("/gp/gpMediaList"))
-        val out = mutableListOf<MediaItem>()
-        val media = json.optJSONArray("media") ?: return out
-        for (i in 0 until media.length()) {
-            val dir = media.getJSONObject(i)
-            val folder = dir.getString("d")
-            val files = dir.optJSONArray("fs") ?: continue
-            for (j in 0 until files.length()) {
-                val f = files.getJSONObject(j)
-                out += MediaItem(
-                    folder, f.getString("n"), f.optString("s", "0").toLongOrNull() ?: 0L,
-                    hasLowRes = (f.optString("ls", "-1").toLongOrNull() ?: -1L) > 0, // ls = .LRV size
-                )
-            }
-        }
-        return out.sortedByDescending { it.name }
-    }
+    suspend fun mediaList(): List<MediaItem> = parseMediaList(JSONObject(get("/gp/gpMediaList")))
 
     suspend fun thumbnail(item: MediaItem): Bitmap? = withContext(Dispatchers.IO) {
         runCatching {
@@ -198,7 +199,7 @@ class GoProApi(private val networkProvider: () -> Network?) {
 
     /** GET over the camera's HTTPS port, used only for /gpPair. See [CameraTls]. */
     private fun getPairing(path: String) {
-        (networkProvider()?.socketFactory?.createSocket() ?: Socket()).use { socket ->
+        cameraNetwork().socketFactory.createSocket().use { socket ->
             socket.connect(InetSocketAddress(HOST, 443), 5_000)
             socket.soTimeout = 15_000
             val statusLine = CameraTls.get(socket, HOST, path)
@@ -207,10 +208,16 @@ class GoProApi(private val networkProvider: () -> Network?) {
         }
     }
 
+    /**
+     * The camera's network, or an error. There is deliberately no fallback: 10.5.5.9 is an ordinary
+     * private address, and on another network it could be someone else's device, which would then
+     * receive commands, the pairing PIN or a new Wi-Fi password.
+     */
+    private fun cameraNetwork(): Network = networkProvider() ?: throw IOException("Not connected to the camera")
+
     private fun open(url: String): HttpURLConnection {
-        val u = URL(url)
-        // Use the camera network explicitly, even if process binding hasn't happened.
-        val conn = (networkProvider()?.openConnection(u) ?: u.openConnection()) as HttpURLConnection
+        val conn = cameraNetwork().openConnection(URL(url)) as HttpURLConnection
+        conn.instanceFollowRedirects = false
         conn.connectTimeout = 5_000
         conn.readTimeout = 15_000
         return conn
