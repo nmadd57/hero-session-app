@@ -18,15 +18,15 @@ Requires Android 10 or newer. No Google services, no account.
 2. Let Gradle sync. It downloads AGP 8.11, Compose, and libVLC.
 3. Plug in your phone with USB debugging on, then press Run.
 
-From a terminal: `./gradlew installDebug`
+From a terminal: `./gradlew installDebug`. A local build is signed with your own debug key, so it can't install over a release.
 
 ### Prebuilt APK
 
-Download the APK from the latest release and install it. Pushing a `v*` tag builds and publishes a release (`.github/workflows/build.yml`). Every push to `main` also builds a debug APK, saved as an artifact on the run.
+Download the APK from the latest release and install it. Pushing a `v*` tag builds a release (non-debuggable) APK and publishes it (`.github/workflows/build.yml`). Pushes to `main` and pull requests only build an unsigned APK to check that it compiles.
 
-Builds are signed with a fixed key, so from v0.5.2 a newer one installs over the old and keeps your saved cameras. Anything older has to be uninstalled once.
+Releases are signed with a fixed key, so from v0.5.2 a newer one installs over the old and keeps your saved cameras. Anything older has to be uninstalled once.
 
-The key lives in the repository's Actions secrets (`SIGNING_KEYSTORE_BASE64`, `SIGNING_PASSWORD`). Keep a backup: without it, a new key means uninstalling again. Local builds without those variables use your own debug key.
+The key lives in the repository's Actions secrets (`SIGNING_KEYSTORE_BASE64`, `SIGNING_PASSWORD`), and only the release job can read it. Keep a backup: without it, a new key means uninstalling again.
 
 ## Cameras
 

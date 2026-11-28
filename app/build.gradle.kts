@@ -16,22 +16,8 @@ android {
         versionName = "0.5.3"
     }
 
-    signingConfigs {
-        // Builds are signed with the project's own key when it's provided (GitHub Actions does),
-        // so each release installs over the last one. Otherwise the local debug key is used.
-        getByName("debug") {
-            val keystore = System.getenv("SIGNING_KEYSTORE")
-            if (!keystore.isNullOrBlank()) {
-                storeFile = file(keystore)
-                storeType = "pkcs12"
-                storePassword = System.getenv("SIGNING_PASSWORD")
-                keyAlias = "sessioncam"
-                keyPassword = System.getenv("SIGNING_PASSWORD")
-            }
-        }
-    }
-
     buildTypes {
+        // Releases are built unsigned; the release workflow signs them in a separate job.
         release {
             isMinifyEnabled = false
         }
