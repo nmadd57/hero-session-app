@@ -11,9 +11,10 @@ android {
     defaultConfig {
         applicationId = "space.galaxyone.sessioncam"
         minSdk = 29          // Android 10: needed for WifiNetworkSpecifier
-        targetSdk = 35
-        versionCode = 2
-        versionName = "0.1.1"
+        // Stay on 34: apps targeting 35 can't use TLS 1.0/1.1, which camera pairing needs.
+        targetSdk = 34
+        versionCode = 3
+        versionName = "0.1.2"
     }
 
     buildTypes {

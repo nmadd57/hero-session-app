@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -12,6 +13,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -26,7 +28,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -47,6 +52,7 @@ fun ConnectScreen(vm: CameraViewModel, modifier: Modifier = Modifier) {
     var ssid by remember { mutableStateOf(vm.ssid) }
     var password by remember { mutableStateOf(vm.password) }
     var pin by remember { mutableStateOf("") }
+    val clipboard = LocalClipboardManager.current
 
     Column(
         modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
@@ -119,9 +125,21 @@ fun ConnectScreen(vm: CameraViewModel, modifier: Modifier = Modifier) {
         }
 
         // ---- Log ----
-        Text("Log", style = MaterialTheme.typography.titleMedium)
-        log.asReversed().take(60).forEach {
-            Text(it, fontFamily = FontFamily.Monospace, fontSize = 12.sp)
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text("Log", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+            // Copies the whole log, oldest line first.
+            OutlinedButton(
+                { clipboard.setText(AnnotatedString(log.joinToString("\n"))) },
+                enabled = log.isNotEmpty(),
+            ) { Text("Copy log") }
+        }
+        // Long-press to select part of it.
+        SelectionContainer {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                log.asReversed().take(60).forEach {
+                    Text(it, fontFamily = FontFamily.Monospace, fontSize = 12.sp)
+                }
+            }
         }
         Spacer(Modifier.height(24.dp))
     }

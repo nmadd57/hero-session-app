@@ -11,12 +11,14 @@ import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.IOException
 import java.net.HttpURLConnection
+import java.net.InetSocketAddress
+import java.net.Socket
 import java.net.URL
 import java.net.URLEncoder
 import java.security.SecureRandom
 import java.security.cert.X509Certificate
-import javax.net.ssl.HttpsURLConnection
 import javax.net.ssl.SSLContext
+import javax.net.ssl.SSLSocket
 import javax.net.ssl.X509TrustManager
 
 /**
@@ -58,7 +60,7 @@ class GoProApi(private val networkProvider: () -> Network?) {
     suspend fun pair(pin: String, deviceName: String) = withContext(Dispatchers.IO) {
         require(pin.length == 4 && pin.all { it.isDigit() }) { "The PIN is 4 digits" }
         for (step in listOf("start", "finish")) {
-            read(openPairing("/gpPair?c=$step&pin=$pin&mode=0"), "pairing $step")
+            getPairing("/gpPair?c=$step&pin=$pin&mode=0")
         }
         // Tells the camera the app is done, so it can leave the pairing screen. Best effort.
         val name = URLEncoder.encode(deviceName, "UTF-8")
@@ -146,36 +148,48 @@ class GoProApi(private val networkProvider: () -> Network?) {
     // ---------- Plumbing ----------
 
     private suspend fun get(path: String): String = withContext(Dispatchers.IO) {
-        read(open(BASE + path), path)
-    }
-
-    private fun read(conn: HttpURLConnection, label: String): String {
+        val conn = open(BASE + path)
         try {
             val code = conn.responseCode
             val body = (if (code in 200..299) conn.inputStream else conn.errorStream)
                 ?.bufferedReader()?.use { it.readText() } ?: ""
-            if (code !in 200..299) throw IOException("HTTP $code for $label")
-            return body
+            if (code !in 200..299) throw IOException("HTTP $code for $path")
+            body
         } finally {
             conn.disconnect()
         }
     }
 
     /**
-     * The camera serves /gpPair over HTTPS with a certificate Android can't verify.
-     * This trust override applies only to the returned connection, to the camera's address.
+     * GET over the camera's HTTPS port, used only for /gpPair. The camera needs an old TLS
+     * version and has a certificate Android can't verify, so this builds its own socket:
+     * both allowances apply to this one connection to the camera's address.
+     * HttpsURLConnection isn't used because it picks the protocol versions itself.
      */
-    private fun openPairing(path: String): HttpsURLConnection {
+    private fun getPairing(path: String) {
         val trustCamera = object : X509TrustManager {
             override fun checkClientTrusted(chain: Array<X509Certificate>, authType: String) = Unit
             override fun checkServerTrusted(chain: Array<X509Certificate>, authType: String) = Unit
             override fun getAcceptedIssuers(): Array<X509Certificate> = emptyArray()
         }
         val tls = SSLContext.getInstance("TLS").apply { init(null, arrayOf(trustCamera), SecureRandom()) }
-        return (open("https://$HOST$path") as HttpsURLConnection).apply {
-            sslSocketFactory = tls.socketFactory
-            setHostnameVerifier { host, _ -> host == HOST }
-            instanceFollowRedirects = false
+        val plain = networkProvider()?.socketFactory?.createSocket() ?: Socket()
+        plain.use {
+            plain.connect(InetSocketAddress(HOST, 443), 5_000)
+            plain.soTimeout = 15_000
+            (tls.socketFactory.createSocket(plain, HOST, 443, true) as SSLSocket).use { socket ->
+                socket.enabledProtocols = socket.supportedProtocols
+                    .filter { it in setOf("TLSv1", "TLSv1.1", "TLSv1.2") }.toTypedArray()
+                socket.startHandshake()
+                socket.outputStream.write(
+                    "GET $path HTTP/1.1\r\nHost: $HOST\r\nConnection: close\r\n\r\n".toByteArray()
+                )
+                socket.outputStream.flush()
+                val statusLine = socket.inputStream.bufferedReader().readLine()
+                    ?: throw IOException("No reply to pairing request")
+                if (statusLine.split(" ").getOrNull(1)?.startsWith("2") != true)
+                    throw IOException("Camera replied \"$statusLine\" to pairing request")
+            }
         }
     }
 

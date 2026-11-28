@@ -32,6 +32,8 @@ Each build is signed with a new debug key, so uninstall the previous build befor
 4. The log should show `Camera: HERO4 Session, firmware …`. If it says the camera isn't answering, the phone joined the network but 10.5.5.9 didn't respond. Make sure the camera's Wi-Fi is set to app mode.
 5. **Live** and **Media** tabs work from here.
 
+To share the log, tap **Copy log**, or long-press to select part of it.
+
 Bluetooth is optional. Tap Scan with the camera in pairing mode, then tap the camera. If the log says **"no BLE control service"**, this camera doesn't accept BLE commands, so use Wi-Fi only.
 
 ## Code map
