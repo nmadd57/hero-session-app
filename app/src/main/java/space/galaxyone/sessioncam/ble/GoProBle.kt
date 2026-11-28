@@ -18,13 +18,17 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.os.Build
 import android.os.ParcelUuid
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import java.util.UUID
 
 /**
@@ -45,6 +49,11 @@ class GoProBle(private val context: Context, private val log: (String) -> Unit) 
         val COMMAND: UUID = UUID.fromString("b5f90072-aa8d-11e3-9046-0002a5d5c51b")
         val COMMAND_RESPONSE: UUID = UUID.fromString("b5f90073-aa8d-11e3-9046-0002a5d5c51b")
         val CCCD: UUID = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb")
+
+        // The camera's Wi-Fi details, readable once paired.
+        val WIFI_SERVICE: UUID = UUID.fromString("b5f90001-aa8d-11e3-9046-0002a5d5c51b")
+        val WIFI_NAME: UUID = UUID.fromString("b5f90002-aa8d-11e3-9046-0002a5d5c51b")
+        val WIFI_PASSWORD: UUID = UUID.fromString("b5f90003-aa8d-11e3-9046-0002a5d5c51b")
 
         // Single-packet messages: [payload length, command id, param length, param]
         val WIFI_AP_ON = bytes(0x03, 0x17, 0x01, 0x01)
@@ -82,6 +91,10 @@ class GoProBle(private val context: Context, private val log: (String) -> Unit) 
     private val opLock = Mutex()
     private var pendingOp: CompletableDeferred<Int>? = null
     private var servicesReady: CompletableDeferred<Boolean>? = null
+    private var lastRead: ByteArray? = null
+
+    /** Devices as the scan reported them, which keeps their LE address type. */
+    private val scanned = mutableMapOf<String, BluetoothDevice>()
 
     // ---------- Scanning ----------
 
@@ -92,6 +105,7 @@ class GoProBle(private val context: Context, private val log: (String) -> Unit) 
             val looksLikeGoPro = hasService || name.contains("GoPro", true) || name.contains("HERO", true)
             if (!looksLikeGoPro) return
             val entry = Found(name, result.device.address, hasService)
+            scanned[entry.address] = result.device
             _found.value = (_found.value.filterNot { it.address == entry.address } + entry)
                 .sortedByDescending { it.hasGoProService }
         }
@@ -119,41 +133,82 @@ class GoProBle(private val context: Context, private val log: (String) -> Unit) 
         if (_state.value == BleState.Scanning) _state.value = BleState.Idle
     }
 
+    /** A camera this phone is already paired with, preferring the one used last. */
+    fun pairedCamera(lastAddress: String): BluetoothDevice? {
+        val paired = adapter?.bondedDevices.orEmpty()
+        return paired.firstOrNull { it.address == lastAddress }
+            ?: paired.firstOrNull { it.name?.startsWith("GoPro", ignoreCase = true) == true }
+    }
+
+    /** Scans until a camera is heard, or returns null after [timeoutMs]. */
+    suspend fun scanForCamera(timeoutMs: Long = 20_000): BluetoothDevice? {
+        startScan()
+        if (_state.value != BleState.Scanning) return null
+        val first = withTimeoutOrNull(timeoutMs) { found.first { it.isNotEmpty() }.first() }
+        stopScan()
+        return first?.let { scanned[it.address] }
+    }
+
     // ---------- Connect + bond + discover ----------
 
-    suspend fun connect(address: String) {
-        stopScan()
-        val device = adapter?.getRemoteDevice(address) ?: return
-        _state.value = BleState.Connecting(address)
+    suspend fun connect(address: String): Boolean {
+        val device = scanned[address] ?: adapter?.getRemoteDevice(address) ?: return false
+        return connect(device)
+    }
 
-        if (device.bondState != BluetoothDevice.BOND_BONDED) {
-            _state.value = BleState.Bonding
-            log("BLE: bonding with ${device.name ?: address}")
-            if (!awaitBond(device)) {
-                _state.value = BleState.Error("Bonding failed — is the camera in pairing mode?")
-                return
-            }
-        }
+    /** Connects over LE, pairs if needed, and returns whether the camera is ready to be used. */
+    suspend fun connect(device: BluetoothDevice): Boolean {
+        stopScan()
+        disconnect()
+        _state.value = BleState.Connecting(device.address)
 
         val ready = CompletableDeferred<Boolean>()
         servicesReady = ready
+        // Connecting before pairing makes Android pair over LE, the only way the camera accepts.
         gatt = device.connectGatt(context, false, gattCallback, BluetoothDevice.TRANSPORT_LE)
 
         val hasService = try {
             withTimeout(20_000) { ready.await() }
+        } catch (e: TimeoutCancellationException) {
+            return fail("Connection timed out. Is the camera's wireless on?")
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
-            _state.value = BleState.Error("Connection failed: ${e.message}")
-            disconnect()
-            return
+            return fail("Connection failed: ${e.message}")
         }
+
+        if (device.bondState != BluetoothDevice.BOND_BONDED) {
+            _state.value = BleState.Bonding
+            log("BLE: pairing — enter the PIN shown on the camera when Android asks")
+            if (!awaitBond(device)) return fail("Pairing failed. Start app pairing on the camera for a new PIN.")
+        }
+
         if (!hasService) {
-            log("BLE: connected, but service 0xFEA6 is missing — use Wi-Fi only")
+            log("BLE: connected, but service 0xFEA6 is missing — camera controls over Bluetooth are unavailable")
             _state.value = BleState.NoControlService
-            return
+            return true
         }
         enableResponses()
         _state.value = BleState.Ready
         log("BLE: ready")
+        return true
+    }
+
+    private fun fail(message: String): Boolean {
+        disconnect()
+        _state.value = BleState.Error(message)
+        log("BLE: $message")
+        return false
+    }
+
+    /** Reads a text value from the camera's Wi-Fi service, or null if that fails. */
+    @Suppress("DEPRECATION")
+    suspend fun readWifiText(characteristic: UUID): String? {
+        val g = gatt ?: return null
+        val c = g.getService(WIFI_SERVICE)?.getCharacteristic(characteristic) ?: return null
+        lastRead = null
+        if (runOp { g.readCharacteristic(c) } != BluetoothGatt.GATT_SUCCESS) return null
+        return lastRead?.decodeToString()?.trimEnd('\u0000')?.takeIf { it.isNotBlank() }
     }
 
     fun disconnect() {
@@ -212,6 +267,21 @@ class GoProBle(private val context: Context, private val log: (String) -> Unit) 
         }
 
         override fun onCharacteristicWrite(g: BluetoothGatt, c: BluetoothGattCharacteristic, status: Int) {
+            pendingOp?.complete(status)
+        }
+
+        // API 33+
+        override fun onCharacteristicRead(g: BluetoothGatt, c: BluetoothGattCharacteristic, value: ByteArray, status: Int) {
+            lastRead = value
+            pendingOp?.complete(status)
+        }
+
+        // API < 33
+        @Deprecated("Deprecated in Java")
+        override fun onCharacteristicRead(g: BluetoothGatt, c: BluetoothGattCharacteristic, status: Int) {
+            if (Build.VERSION.SDK_INT >= 33) return
+            @Suppress("DEPRECATION")
+            lastRead = c.value
             pendingOp?.complete(status)
         }
 

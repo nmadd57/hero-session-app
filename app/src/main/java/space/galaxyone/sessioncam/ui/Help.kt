@@ -67,6 +67,10 @@ object Help {
 
     val modes = CaptureMode.entries.joinToString("\n\n") { "${it.label}: ${mode(it)}" }
 
+    const val AUTO_CONNECT = "Finds the camera over Bluetooth, turns its Wi-Fi on, reads the network name and " +
+        "password, and joins.\n\nThe first time, start app pairing on the camera, tap the button, and enter the " +
+        "camera's PIN when Android asks. After that the app can connect by itself when it opens.\n\nAndroid may " +
+        "also ask you to approve joining the network."
     const val WIFI = "The app joins the camera's own Wi-Fi network. Turn the camera's wireless on and choose " +
         "App first. The network has no internet access, which is normal.\n\nCamera MAC is the camera's " +
         "hardware address, used to send the wake packet. It's filled in once the camera has answered.\n\n" +

@@ -26,6 +26,10 @@ Download the APK from the latest release and install it. Pushing a `v*` tag buil
 
 Each build is signed with a new debug key, so uninstall the previous build before installing a newer one. This also clears the saved camera settings.
 
+## Automatic connection
+
+Start app pairing on the camera, tap **Connect with Bluetooth**, and enter the camera's PIN when Android asks. The app turns the camera's Wi-Fi on, reads its name and password, and joins. After that it connects when it opens (there's a switch to turn that off).
+
 ## First run
 
 1. On the camera, open the Wi-Fi menu and choose app mode. The camera's SSID and password are whatever you set when it was first paired. The factory password is `goprohero`. If you've forgotten them, reset the camera's Wi-Fi.

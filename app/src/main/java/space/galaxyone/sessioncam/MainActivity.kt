@@ -56,6 +56,7 @@ private fun App(vm: CameraViewModel = viewModel()) {
         ActivityResultContracts.RequestMultiplePermissions()
     ) { granted ->
         if (granted.values.any { !it }) vm.log("Bluetooth permission denied — BLE features disabled")
+        vm.onAppReady()
     }
     LaunchedEffect(Unit) { permissionLauncher.launch(runtimePermissions) }
 

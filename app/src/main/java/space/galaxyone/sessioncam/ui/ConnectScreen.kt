@@ -19,6 +19,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -47,8 +48,11 @@ fun ConnectScreen(vm: CameraViewModel, modifier: Modifier = Modifier) {
     val status by vm.status.collectAsState()
     val log by vm.log.collectAsState()
 
-    var ssid by remember { mutableStateOf(vm.ssid) }
-    var password by remember { mutableStateOf(vm.password) }
+    val autoConnect by vm.autoConnect.collectAsState()
+    val connecting by vm.connecting.collectAsState()
+    // Re-read after connecting, since Bluetooth may have supplied them.
+    var ssid by remember(network) { mutableStateOf(vm.ssid) }
+    var password by remember(network) { mutableStateOf(vm.password) }
     var pin by remember { mutableStateOf("") }
     val clipboard = LocalClipboardManager.current
     // Re-read when the status changes, so an address learned from the camera shows up.
@@ -58,7 +62,18 @@ fun ConnectScreen(vm: CameraViewModel, modifier: Modifier = Modifier) {
         modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        Step(1, "Join the camera's Wi-Fi", info = Help.WIFI) {
+        Step(1, "Connect with Bluetooth", info = Help.AUTO_CONNECT) {
+            Text(bleLabel(bleState), style = MaterialTheme.typography.bodyMedium)
+            AppButton({ vm.connectAutomatically(allowPairing = true) }, enabled = !connecting && network == null) {
+                Text(if (connecting) "Connecting…" else if (network != null) "Connected" else "Connect with Bluetooth")
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Connect when the app opens", Modifier.weight(1f))
+                Switch(autoConnect, { vm.setAutoConnect(it) })
+            }
+        }
+
+        Step(2, "Or join the camera's Wi-Fi yourself", info = Help.WIFI) {
             OutlinedTextField(ssid, { ssid = it }, Modifier.fillMaxWidth(), label = { Text("Camera SSID") }, singleLine = true)
             OutlinedTextField(
                 password, { password = it }, Modifier.fillMaxWidth(),
@@ -86,7 +101,7 @@ fun ConnectScreen(vm: CameraViewModel, modifier: Modifier = Modifier) {
             }
         }
 
-        Step(2, "Pair (first time only)", active = network != null, info = Help.PAIRING) {
+        Step(3, "Pair for live preview (first time only)", active = network != null, info = Help.PAIRING) {
             OutlinedTextField(
                 pin, { pin = it.filter(Char::isDigit).take(4) }, Modifier.fillMaxWidth(),
                 label = { Text("Pairing PIN shown on the camera") }, singleLine = true, enabled = network != null,
@@ -95,7 +110,7 @@ fun ConnectScreen(vm: CameraViewModel, modifier: Modifier = Modifier) {
             AppButton({ vm.pair(pin) }, enabled = network != null && pin.length == 4) { Text("Pair") }
         }
 
-        Group("Bluetooth", "Optional: wake the camera and turn its Wi-Fi on") {
+        Group("Bluetooth controls", "Pick a device, or send commands by hand") {
             Text(bleLabel(bleState), style = MaterialTheme.typography.bodyMedium)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (bleState == BleState.Scanning) AppOutlinedButton({ vm.ble.stopScan() }) { Text("Stop scan") }

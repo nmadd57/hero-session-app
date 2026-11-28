@@ -51,6 +51,7 @@ class CameraViewModel(app: Application) : AndroidViewModel(app) {
     var macAddress by prefString("mac", "")
         private set
     var lastBleAddress by prefString("ble", "")
+    private var autoConnectSetting by prefString("auto", "on")
 
     private fun prefString(key: String, default: String) =
         object : kotlin.properties.ReadWriteProperty<Any?, String> {
@@ -82,14 +83,85 @@ class CameraViewModel(app: Application) : AndroidViewModel(app) {
 
     fun bleScan() = ble.startScan()
     fun bleConnect(address: String) = launchSafe("BLE connect") {
-        lastBleAddress = address
-        ble.connect(address)
+        if (ble.connect(address)) lastBleAddress = address
     }
     fun bleWifiOn() = launchSafe("BLE Wi-Fi on") { ble.send(GoProBle.WIFI_AP_ON) }
     fun bleShutter(on: Boolean) = launchSafe("BLE shutter") {
         ble.send(if (on) GoProBle.SHUTTER_ON else GoProBle.SHUTTER_OFF)
     }
     fun bleSleep() = launchSafe("BLE sleep") { ble.send(GoProBle.SLEEP) }
+
+    // ---------- Automatic connection ----------
+
+    private val _autoConnect = MutableStateFlow(autoConnectSetting == "on")
+    val autoConnect: StateFlow<Boolean> = _autoConnect.asStateFlow()
+
+    private val _connecting = MutableStateFlow(false)
+    val connecting: StateFlow<Boolean> = _connecting.asStateFlow()
+
+    private var connectJob: Job? = null
+    private var launched = false
+
+    fun setAutoConnect(on: Boolean) {
+        autoConnectSetting = if (on) "on" else "off"
+        _autoConnect.value = on
+    }
+
+    /** Runs once, after the Bluetooth permission request has been answered. */
+    fun onAppReady() {
+        if (launched) return
+        launched = true
+        if (_autoConnect.value) connectAutomatically(allowPairing = false)
+    }
+
+    /**
+     * Finds the camera over Bluetooth, turns its Wi-Fi on, reads the network name and password,
+     * and joins. With [allowPairing] off, only a camera that's already paired is used, so opening
+     * the app never raises a pairing prompt. If Bluetooth gets nowhere, the saved network is tried.
+     */
+    fun connectAutomatically(allowPairing: Boolean) {
+        if (connectJob?.isActive == true || wifi.network.value != null) return
+        connectJob = launchSafe("Automatic connection") {
+            _connecting.value = true
+            try {
+                if (!joinUsingBluetooth(allowPairing) && ssid.isNotBlank()) {
+                    log("Trying the saved network $ssid")
+                    connectWifi(ssid, password, "")
+                }
+            } finally {
+                _connecting.value = false
+            }
+        }
+    }
+
+    private suspend fun joinUsingBluetooth(allowPairing: Boolean): Boolean {
+        val device = try {
+            ble.pairedCamera(lastBleAddress) ?: if (allowPairing) ble.scanForCamera() else null
+        } catch (e: SecurityException) {
+            log("Bluetooth permission is needed to connect automatically")
+            return false
+        }
+        if (device == null) {
+            log(
+                if (allowPairing) "No camera found over Bluetooth. Start app pairing on the camera and try again."
+                else "No paired camera yet. Tap Connect with Bluetooth to set it up."
+            )
+            return false
+        }
+        if (!ble.connect(device)) return false
+        lastBleAddress = device.address
+
+        if (!ble.send(GoProBle.WIFI_AP_ON)) log("BLE: couldn't ask the camera to turn Wi-Fi on")
+        val name = ble.readWifiText(GoProBle.WIFI_NAME)
+        val passphrase = ble.readWifiText(GoProBle.WIFI_PASSWORD)
+        if (name == null || passphrase == null) {
+            log("BLE: couldn't read the Wi-Fi details. If this keeps happening, forget the camera in Android's Bluetooth settings and set it up again.")
+            return false
+        }
+        log("BLE: camera network is $name")
+        connectWifi(name, passphrase, "")
+        return true
+    }
 
     // ---------- Wi-Fi ----------
 
