@@ -12,8 +12,23 @@ android {
         applicationId = "space.galaxyone.sessioncam"
         minSdk = 29          // Android 10: needed for WifiNetworkSpecifier
         targetSdk = 35
-        versionCode = 18
-        versionName = "0.5.1"
+        versionCode = 19
+        versionName = "0.5.2"
+    }
+
+    signingConfigs {
+        // Builds are signed with the project's own key when it's provided (GitHub Actions does),
+        // so each release installs over the last one. Otherwise the local debug key is used.
+        getByName("debug") {
+            val keystore = System.getenv("SIGNING_KEYSTORE")
+            if (!keystore.isNullOrBlank()) {
+                storeFile = file(keystore)
+                storeType = "pkcs12"
+                storePassword = System.getenv("SIGNING_PASSWORD")
+                keyAlias = "sessioncam"
+                keyPassword = System.getenv("SIGNING_PASSWORD")
+            }
+        }
     }
 
     buildTypes {

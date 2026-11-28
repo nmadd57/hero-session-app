@@ -24,7 +24,9 @@ From a terminal: `./gradlew installDebug`
 
 Download the APK from the latest release and install it. Pushing a `v*` tag builds and publishes a release (`.github/workflows/build.yml`). Every push to `main` also builds a debug APK, saved as an artifact on the run.
 
-Each build is signed with a new debug key, so uninstall the previous build before installing a newer one. This also clears the saved camera settings.
+Builds are signed with a fixed key, so from v0.5.2 a newer one installs over the old and keeps your saved cameras. Anything older has to be uninstalled once.
+
+The key lives in the repository's Actions secrets (`SIGNING_KEYSTORE_BASE64`, `SIGNING_PASSWORD`). Keep a backup: without it, a new key means uninstalling again. Local builds without those variables use your own debug key.
 
 ## Cameras
 

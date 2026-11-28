@@ -27,7 +27,27 @@ jobs:
           java-version: "17"
           cache: gradle
       # The Android SDK is preinstalled on the runner; AGP fetches any missing components.
+      # Pull requests from forks get no secrets and fall back to a throwaway key.
+      - name: Load the signing key
+        env:
+          KEYSTORE: ${{ secrets.SIGNING_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$KEYSTORE" ]; then
+            printf '%s' "$KEYSTORE" | base64 -d > "$RUNNER_TEMP/signing.p12"
+            echo "SIGNING_KEYSTORE=$RUNNER_TEMP/signing.p12" >> "$GITHUB_ENV"
+          fi
       - run: ./gradlew --no-daemon assembleDebug
+        env:
+          SIGNING_PASSWORD: ${{ secrets.SIGNING_PASSWORD }}
+      # A release signed with any other key couldn't be installed as an update.
+      - name: Check the signing certificate
+        if: github.event_name != 'pull_request'
+        env:
+          EXPECTED: "f7462e3608099bdb39ac5437034e77416bcfd9624562c5457302a1dfff3937ab"
+        run: |
+          apksigner=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
+          "$apksigner" verify --print-certs app/build/outputs/apk/debug/app-debug.apk | tee certs.txt
+          grep -qi "certificate SHA-256 digest: $EXPECTED" certs.txt
       - uses: actions/upload-artifact@v7
         with:
           name: SessionCam-debug-${{ github.sha }}
@@ -50,6 +70,6 @@ jobs:
           gh release create "$GITHUB_REF_NAME" dist/*.apk \
             --repo "$GITHUB_REPOSITORY" --verify-tag \
             --title "SessionCam $GITHUB_REF_NAME" \
-            --notes "Debug build for Android 10 or newer. Not yet tested on camera hardware. Uninstall any earlier build before installing this one."
+            --notes "Debug build for Android 10 or newer. Installs over v0.5.2 or later; uninstall anything older first."
         env:
           GH_TOKEN: ${{ github.token }}
