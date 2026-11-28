@@ -59,3 +59,11 @@ dependencies {
     // Plays the camera's MPEG-TS live preview over UDP.
     implementation("org.videolan.android:libvlc-all:3.7.8")
 }
+
+// List each test in the build log, so it's visible that they ran.
+tasks.withType<Test>().configureEach {
+    testLogging {
+        events("passed", "skipped", "failed")
+        exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
+    }
+}
