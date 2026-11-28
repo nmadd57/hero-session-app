@@ -15,12 +15,18 @@ import java.net.SocketTimeoutException
  * Receives the camera's MPEG-TS preview on UDP 8554 and passes it to the player on
  * localhost, counting packets so the log shows whether the camera is sending anything.
  *
+ * The HERO4 Session puts a 12-byte header in front of the TS packets in each datagram.
+ * It's removed here, because the player expects plain MPEG-TS.
+ *
  * It also sends the keep-alive HERO4-era cameras need, without which the stream stops
  * after a few seconds. Run it for as long as the preview is open.
  */
 object PreviewRelay {
     private const val CAMERA_PORT = 8554
     const val PLAYER_PORT = 8555
+    private const val CAMERA_HEADER_BYTES = 12
+    private const val TS_PACKET_BYTES = 188
+    private const val TS_SYNC: Byte = 0x47
     private const val KEEP_ALIVE_MS = 2_500L
     private val KEEP_ALIVE = "_GPHD_:0:0:2:0.000000\n".toByteArray()
     private val REPORT_AT_SECONDS = listOf(5, 15, 30)
@@ -63,11 +69,18 @@ object PreviewRelay {
                         }
                         packets++
                         bytes += incoming.length
+                        val skip = headerLength(buffer, incoming.length)
                         runCatching {
-                            player.send(DatagramPacket(buffer, incoming.length, playerAddress, PLAYER_PORT))
+                            player.send(DatagramPacket(buffer, skip, incoming.length - skip, playerAddress, PLAYER_PORT))
                         }
                     }
                 }
             }
         }
+
+    /** How many bytes precede the TS data: the camera's header if the datagram has one, else none. */
+    private fun headerLength(datagram: ByteArray, length: Int): Int =
+        if (length > CAMERA_HEADER_BYTES && length % TS_PACKET_BYTES == CAMERA_HEADER_BYTES &&
+            datagram[CAMERA_HEADER_BYTES] == TS_SYNC
+        ) CAMERA_HEADER_BYTES else 0
 }
