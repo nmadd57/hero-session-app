@@ -20,7 +20,10 @@ import android.os.Build
 import android.os.ParcelUuid
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -180,7 +183,7 @@ class GoProBle(private val context: Context, private val log: (String) -> Unit) 
         if (device.bondState != BluetoothDevice.BOND_BONDED) {
             _state.value = BleState.Bonding
             log("BLE: pairing — enter the PIN shown on the camera when Android asks")
-            if (!awaitBond(device)) return fail("Pairing failed. Start app pairing on the camera for a new PIN.")
+            if (!pairOverLe(device)) return fail("Pairing failed. Start app pairing on the camera for a new PIN.")
         }
 
         if (!hasService) {
@@ -218,7 +221,14 @@ class GoProBle(private val context: Context, private val log: (String) -> Unit) 
         _state.value = BleState.Idle
     }
 
-    private suspend fun awaitBond(device: BluetoothDevice): Boolean {
+    /**
+     * Pairs over the LE link that's already open. Android reports this camera as dual-mode, and
+     * createBond() then leaves the transport to Android, which the camera's PIN doesn't work with.
+     * Reading a protected value instead makes Android pair on the connection used for the read.
+     */
+    @Suppress("DEPRECATION")
+    private suspend fun pairOverLe(device: BluetoothDevice): Boolean = coroutineScope {
+        val started = CompletableDeferred<Unit>()
         val result = CompletableDeferred<Boolean>()
         val receiver = object : BroadcastReceiver() {
             @Suppress("DEPRECATION")
@@ -233,7 +243,10 @@ class GoProBle(private val context: Context, private val log: (String) -> Unit) 
                     return
                 }
                 when (intent.getIntExtra(BluetoothDevice.EXTRA_BOND_STATE, BluetoothDevice.ERROR)) {
-                    BluetoothDevice.BOND_BONDING -> log("BLE: pairing started (device type ${d.type})")
+                    BluetoothDevice.BOND_BONDING -> {
+                        log("BLE: pairing started (device type ${d.type})")
+                        started.complete(Unit)
+                    }
                     BluetoothDevice.BOND_BONDED -> result.complete(true)
                     BluetoothDevice.BOND_NONE -> {
                         // Not in the public API, but Android includes it with a failed pairing.
@@ -248,18 +261,33 @@ class GoProBle(private val context: Context, private val log: (String) -> Unit) 
         filter.addAction(BluetoothDevice.ACTION_PAIRING_REQUEST)
         if (Build.VERSION.SDK_INT >= 33) context.registerReceiver(receiver, filter, Context.RECEIVER_EXPORTED)
         else context.registerReceiver(receiver, filter)
-        return try {
-            if (!device.createBond()) {
-                log("BLE: Android wouldn't start pairing (bond state ${device.bondState})")
-                false
-            } else withTimeout(60_000) { result.await() }
-        } catch (e: Exception) {
-            log("BLE: pairing didn't finish: ${e.message}")
+        var trigger: Job? = null
+        try {
+            val g = gatt
+            val protectedValue = g?.getService(WIFI_SERVICE)?.getCharacteristic(WIFI_NAME)
+            if (g != null && protectedValue != null) {
+                log("BLE: starting LE pairing")
+                trigger = launch { runOp(60_000) { g.readCharacteristic(protectedValue) } }
+            }
+            if (withTimeoutOrNull(8_000) { started.await() } == null && device.bondState == BluetoothDevice.BOND_NONE) {
+                log("BLE: reading didn't start pairing, asking Android for LE pairing directly")
+                if (!createLeBond(device)) log("BLE: Android wouldn't start pairing")
+            }
+            withTimeout(60_000) { result.await() }
+        } catch (e: TimeoutCancellationException) {
+            log("BLE: pairing didn't finish in time")
             false
         } finally {
+            trigger?.cancel()
             context.unregisterReceiver(receiver)
         }
     }
+
+    /** createBond(transport) isn't in the public API, so this may be refused on some Android versions. */
+    private fun createLeBond(device: BluetoothDevice): Boolean = runCatching {
+        BluetoothDevice::class.java.getMethod("createBond", Int::class.javaPrimitiveType)
+            .invoke(device, BluetoothDevice.TRANSPORT_LE) as Boolean
+    }.getOrDefault(false)
 
     private fun pairingVariant(variant: Int) = when (variant) {
         0 -> "a PIN"
@@ -384,12 +412,12 @@ class GoProBle(private val context: Context, private val log: (String) -> Unit) 
         return status == BluetoothGatt.GATT_SUCCESS
     }
 
-    private suspend fun runOp(start: () -> Boolean): Int = opLock.withLock {
+    private suspend fun runOp(timeoutMs: Long = 5_000, start: () -> Boolean): Int = opLock.withLock {
         val op = CompletableDeferred<Int>()
         pendingOp = op
         if (!start()) { pendingOp = null; return@withLock -1 }
         try {
-            withTimeout(5_000) { op.await() }
+            withTimeout(timeoutMs) { op.await() }
         } catch (e: Exception) {
             -1
         } finally {
