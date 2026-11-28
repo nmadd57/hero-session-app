@@ -19,7 +19,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material3.Button
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
@@ -67,7 +66,7 @@ fun MediaScreen(vm: CameraViewModel, modifier: Modifier = Modifier) {
     Column(modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("${media.size} files", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-            Button({ vm.refreshMedia() }) { Text("Refresh") }
+            AppButton({ vm.refreshMedia() }) { Text("Refresh") }
         }
         LazyColumn(Modifier.fillMaxSize(), state = listState) {
             items(media, key = { it.folder + "/" + it.name }) { item ->

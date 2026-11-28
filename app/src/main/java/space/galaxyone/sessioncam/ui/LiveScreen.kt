@@ -7,13 +7,13 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
@@ -65,11 +65,14 @@ fun LiveScreen(vm: CameraViewModel, modifier: Modifier = Modifier) {
         ) {
             val recording = status?.recording == true
             val mode = status?.let { CaptureMode.from(it) }
-            Button(
+            AppButton(
                 onClick = { vm.shutter(!recording) },
                 modifier = Modifier.fillMaxWidth(),
-                colors = if (recording) ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
-                else ButtonDefaults.buttonColors(),
+                // Filled with the text color while recording, so "Stop" looks different from "Record".
+                colors = if (recording) ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.onSurface,
+                    contentColor = MaterialTheme.colorScheme.surface,
+                ) else ButtonDefaults.buttonColors(),
             ) {
                 Text(
                     when {
@@ -80,6 +83,10 @@ fun LiveScreen(vm: CameraViewModel, modifier: Modifier = Modifier) {
                 )
             }
 
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Mode", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                InfoButton("Capture modes", Help.modes)
+            }
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 CaptureMode.entries.forEach { m ->
                     FilterChip(

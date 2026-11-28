@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -45,9 +44,12 @@ private fun SettingRow(
 ) {
     var open by remember { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text(setting.name, Modifier.weight(1f))
+        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+            Text(setting.name, Modifier.weight(1f, fill = false))
+            Help.setting(setting.id)?.let { InfoButton(setting.name, it) }
+        }
         Box {
-            OutlinedButton({ open = true }, enabled = enabled) {
+            AppOutlinedButton({ open = true }, enabled = enabled) {
                 Text(setting.options.firstOrNull { it.value == value }?.label ?: "—")
             }
             DropdownMenu(open, onDismissRequest = { open = false }) {

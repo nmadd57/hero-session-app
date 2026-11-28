@@ -3,9 +3,9 @@ package space.galaxyone.sessioncam.ui
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -13,10 +13,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -62,32 +59,30 @@ fun CameraScreen(vm: CameraViewModel, modifier: Modifier = Modifier) {
         val loaded = schema
         if (loaded == null || status == null) {
             Text("Reading settings from the camera…")
-            OutlinedButton({ vm.loadSchema() }) { Text("Try again") }
+            AppOutlinedButton({ vm.loadSchema() }) { Text("Try again") }
         } else {
-            Section("General") { SettingsList(vm, loaded, loaded.settings("setup", GENERAL)) }
-            Section("Live preview stream") { SettingsList(vm, loaded, loaded.settings("setup", PREVIEW)) }
+            Group("General", "Orientation, lights, sound, video format", initiallyOpen = true) {
+                SettingsList(vm, loaded, loaded.settings("setup", GENERAL))
+            }
+            Group("Live preview stream", "Quality of the picture sent to the phone") {
+                SettingsList(vm, loaded, loaded.settings("setup", PREVIEW))
+            }
         }
 
-        Section("Actions") {
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton({ vm.syncClock() }) { Text("Set clock from phone") }
-                OutlinedButton({ vm.locate(true) }) { Text("Locate: start beeping") }
-                OutlinedButton({ vm.locate(false) }) { Text("Stop locating") }
-                OutlinedButton({ vm.sleepCamera() }) { Text("Power off camera") }
+        Group("Actions", "Clock, locate, power") {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("What these do", Modifier.weight(1f))
+                InfoButton("Actions", Help.ACTIONS)
+            }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                AppOutlinedButton({ vm.syncClock() }) { Text("Set clock from phone") }
+                AppOutlinedButton({ vm.locate(true) }) { Text("Locate: start beeping") }
+                AppOutlinedButton({ vm.locate(false) }) { Text("Stop locating") }
+                AppOutlinedButton({ vm.sleepCamera() }) { Text("Power off camera") }
             }
         }
 
         WifiSection(vm)
-    }
-}
-
-@Composable
-private fun Section(title: String, content: @Composable ColumnScope.() -> Unit) {
-    Card(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(title, style = MaterialTheme.typography.titleMedium)
-            content()
-        }
     }
 }
 
@@ -105,12 +100,16 @@ private fun WifiSection(vm: CameraViewModel) {
         else -> null
     }
 
-    Section("Camera Wi-Fi name and password") {
+    Group("Camera Wi-Fi", "Change the network name and password") {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Before you change it", Modifier.weight(1f))
+            InfoButton("Changing the Wi-Fi", Help.CHANGE_WIFI)
+        }
         OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), label = { Text("Network name") }, singleLine = true)
         PasswordField("New password", password) { password = it }
         PasswordField("Repeat new password", repeat) { repeat = it }
         if (password.isNotEmpty() && problem != null) Text(problem, color = MaterialTheme.colorScheme.error)
-        Button({ confirming = true }, enabled = problem == null) { Text("Change Wi-Fi") }
+        AppButton({ confirming = true }, enabled = problem == null) { Text("Change Wi-Fi") }
     }
 
     if (confirming) {
