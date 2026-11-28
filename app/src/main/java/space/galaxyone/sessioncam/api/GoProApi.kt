@@ -12,6 +12,12 @@ import org.json.JSONObject
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
+import java.net.URLEncoder
+import java.security.SecureRandom
+import java.security.cert.X509Certificate
+import javax.net.ssl.HttpsURLConnection
+import javax.net.ssl.SSLContext
+import javax.net.ssl.X509TrustManager
 
 /**
  * HERO4-generation "gpControl" HTTP API (HERO4 Black/Silver/Session, HERO5 Session).
@@ -44,6 +50,20 @@ class GoProApi(private val networkProvider: () -> Network?) {
     suspend fun stopPreviewStream() = get("/gp/gpControl/execute?p1=gpStream&c1=stop")
     suspend fun locate(on: Boolean) = get("/gp/gpControl/command/system/locate?p=${if (on) 1 else 0}")
     suspend fun sleep() = get("/gp/gpControl/command/system/sleep")
+
+    /**
+     * One-time pairing with the 4-digit PIN shown on the camera. The phone must
+     * already be on the camera's Wi-Fi.
+     */
+    suspend fun pair(pin: String, deviceName: String) = withContext(Dispatchers.IO) {
+        require(pin.length == 4 && pin.all { it.isDigit() }) { "The PIN is 4 digits" }
+        for (step in listOf("start", "finish")) {
+            read(openPairing("/gpPair?c=$step&pin=$pin&mode=0"), "pairing $step")
+        }
+        // Tells the camera the app is done, so it can leave the pairing screen. Best effort.
+        val name = URLEncoder.encode(deviceName, "UTF-8")
+        runCatching { get("/gp/gpControl/command/wireless/pair/complete?success=1&deviceName=$name") }
+    }
 
     suspend fun info(): JSONObject = JSONObject(get("/gp/gpControl/info"))
 
@@ -126,15 +146,36 @@ class GoProApi(private val networkProvider: () -> Network?) {
     // ---------- Plumbing ----------
 
     private suspend fun get(path: String): String = withContext(Dispatchers.IO) {
-        val conn = open(BASE + path)
+        read(open(BASE + path), path)
+    }
+
+    private fun read(conn: HttpURLConnection, label: String): String {
         try {
             val code = conn.responseCode
             val body = (if (code in 200..299) conn.inputStream else conn.errorStream)
                 ?.bufferedReader()?.use { it.readText() } ?: ""
-            if (code !in 200..299) throw IOException("HTTP $code for $path")
-            body
+            if (code !in 200..299) throw IOException("HTTP $code for $label")
+            return body
         } finally {
             conn.disconnect()
+        }
+    }
+
+    /**
+     * The camera serves /gpPair over HTTPS with a certificate Android can't verify.
+     * This trust override applies only to the returned connection, to the camera's address.
+     */
+    private fun openPairing(path: String): HttpsURLConnection {
+        val trustCamera = object : X509TrustManager {
+            override fun checkClientTrusted(chain: Array<X509Certificate>, authType: String) = Unit
+            override fun checkServerTrusted(chain: Array<X509Certificate>, authType: String) = Unit
+            override fun getAcceptedIssuers(): Array<X509Certificate> = emptyArray()
+        }
+        val tls = SSLContext.getInstance("TLS").apply { init(null, arrayOf(trustCamera), SecureRandom()) }
+        return (open("https://$HOST$path") as HttpsURLConnection).apply {
+            sslSocketFactory = tls.socketFactory
+            setHostnameVerifier { host, _ -> host == HOST }
+            instanceFollowRedirects = false
         }
     }
 

@@ -2,6 +2,7 @@ package space.galaxyone.sessioncam
 
 import android.app.Application
 import android.content.Context
+import android.os.Build
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
@@ -117,7 +118,15 @@ class CameraViewModel(app: Application) : AndroidViewModel(app) {
             val fw = info?.optString("firmware_version")
             info?.optString("ap_mac")?.takeIf { it.isNotBlank() }?.let { macAddress = it }
             log("Camera: $model, firmware $fw")
+            // The HERO4 Session wants a magic packet before it acts on commands.
+            if (macAddress.isNotBlank()) WakeOnLan.send(macAddress, wifi.network.value)
         }.onFailure { log("Camera not answering on ${GoProApi.HOST}: ${it.message}") }
+    }
+
+    fun pair(pin: String) = launchSafe("Pairing") {
+        api.pair(pin, Build.MODEL)
+        log("Paired with camera")
+        onCameraReachable()
     }
 
     fun wakeOverWifi() = launchSafe("Wake-on-LAN") {

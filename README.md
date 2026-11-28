@@ -28,8 +28,9 @@ Each build is signed with a new debug key, so uninstall the previous build befor
 
 1. On the camera, open the Wi-Fi menu and choose app mode. The camera's SSID and password are whatever you set when it was first paired. The factory password is `goprohero`. If you've forgotten them, reset the camera's Wi-Fi.
 2. **Connect** tab: enter the SSID and password, then tap Connect. Approve the system dialog. Android remembers this approval.
-3. The log should show `Camera: HERO4 Session, firmware …`. If it says the camera isn't answering, the phone joined the network but 10.5.5.9 didn't respond. Make sure the camera's Wi-Fi is set to app mode.
-4. **Live** and **Media** tabs work from here.
+3. If the camera is showing a 4-digit PIN, enter it under **Pairing PIN** and tap **Pair**. This is separate from the Wi-Fi password. Bluetooth isn't needed for this.
+4. The log should show `Camera: HERO4 Session, firmware …`. If it says the camera isn't answering, the phone joined the network but 10.5.5.9 didn't respond. Make sure the camera's Wi-Fi is set to app mode.
+5. **Live** and **Media** tabs work from here.
 
 Bluetooth is optional. Tap Scan with the camera in pairing mode, then tap the camera. If the log says **"no BLE control service"**, this camera doesn't accept BLE commands, so use Wi-Fi only.
 

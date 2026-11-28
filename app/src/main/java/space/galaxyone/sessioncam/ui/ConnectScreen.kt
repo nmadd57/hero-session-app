@@ -46,6 +46,7 @@ fun ConnectScreen(vm: CameraViewModel, modifier: Modifier = Modifier) {
 
     var ssid by remember { mutableStateOf(vm.ssid) }
     var password by remember { mutableStateOf(vm.password) }
+    var pin by remember { mutableStateOf("") }
 
     Column(
         modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
@@ -97,6 +98,16 @@ fun ConnectScreen(vm: CameraViewModel, modifier: Modifier = Modifier) {
                     else OutlinedButton({ vm.disconnectWifi() }) { Text("Disconnect") }
                     OutlinedButton({ vm.wakeOverWifi() }) { Text("Wake (Wi-Fi)") }
                     if (network != null) OutlinedButton({ vm.sleepCamera() }) { Text("Sleep") }
+                }
+                if (network != null) {
+                    HorizontalDivider()
+                    Text("First time only: enter the PIN shown on the camera.")
+                    OutlinedTextField(
+                        pin, { pin = it.filter(Char::isDigit).take(4) }, Modifier.fillMaxWidth(),
+                        label = { Text("Pairing PIN") }, singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    )
+                    Button({ vm.pair(pin) }, enabled = pin.length == 4) { Text("Pair") }
                 }
                 status?.let { s ->
                     HorizontalDivider()
