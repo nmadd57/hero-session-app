@@ -23,7 +23,7 @@
 </header>
 <nav class="sub" aria-label="Documentation"><a href="./">Getting started</a><a href="using.html">Using the app</a><a href="settings.html">Settings</a><a href="troubleshooting.html" aria-current="page">Troubleshooting</a><a href="development.html">Development</a></nav>
 <main>
-<p class="lead">The log on the <strong>Connect</strong> tab usually says what went wrong. <strong>Copy log</strong> puts all of it on the clipboard.</p>
+<p class="lead">The log on the <strong>Connect</strong> tab usually says what went wrong. It keeps the newest 500 lines, including from earlier runs of the app. <strong>Copy log</strong> puts all of them on the clipboard.</p>
 <details class="group" open><summary><span>The camera isn&#39;t found <small>Bluetooth search</small></span></summary><div class="body">
 <ul><li>Start app pairing on the camera, keep it close, and search again.</li><li>Check that Bluetooth is on and the app has permission to use it.</li><li>You can still <a href="./">connect by hand</a>.</li></ul>
 </div></details>
@@ -46,7 +46,7 @@
 <p><strong>Wake</strong> only works while the phone is still on the camera&#39;s network, shortly after the camera goes to sleep.</p>
 </div></details>
 <section id="preview-settings"><h2 class="section">Known issues</h2>
-<ul><li>Changing the live preview stream settings (bit rate and window size) doesn&#39;t appear to work yet.</li><li>The preview is low resolution and lags by about a second. That comes from the camera.</li></ul>
+<ul><li>Changing the live preview stream settings (bit rate and window size) doesn&#39;t appear to work yet.</li><li>The preview is low resolution and lags by about a second. That comes from the camera.</li><li>Joining another Wi-Fi network doesn&#39;t work on the tested camera (firmware HX1.01.02.00): it accepts the request but never connects.</li></ul>
 <p>Found something else? <a href="https://github.com/nmadd57/hero-session-app/issues">Open an issue</a>. Check the log for anything you don&#39;t want to share, such as your network name or hardware addresses, before pasting it.</p></section>
 </main>
 <footer>

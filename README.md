@@ -67,7 +67,7 @@ The camera's password is only replaced automatically when Bluetooth is connected
 
 The camera can have its Wi-Fi up while ignoring requests until it receives a wake packet. The app sends one using the camera's MAC address, which it reads from the camera once it has answered. After a fresh install it can be entered under **Camera MAC** in the manual connection group. **Wake** only works while the phone is still on the camera's network.
 
-To share the log, tap **Copy log** on the **Connect** tab, or long-press to select part of it.
+The log is kept when the app closes. To share it, tap **Copy log** on the **Connect** tab, or long-press to select part of it.
 
 </details>
 
@@ -77,6 +77,7 @@ To share the log, tap **Copy log** on the **Connect** tab, or long-press to sele
 
 - Changing the live preview stream settings (bit rate and window size) doesn't appear to work yet.
 - The preview is low resolution and lags by about a second. That comes from the camera.
+- Joining another Wi-Fi network doesn't work on the tested camera (firmware HX1.01.02.00): it accepts the request but never connects.
 - Only the HERO4 Session has been used with this app. Other HERO4-era cameras may behave differently.
 
 </details>

@@ -14,7 +14,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -25,6 +24,7 @@ import space.galaxyone.sessioncam.ble.GoProBle
 import space.galaxyone.sessioncam.stream.PreviewRelay
 import space.galaxyone.sessioncam.wifi.CameraWifi
 import space.galaxyone.sessioncam.wifi.WakeOnLan
+import java.io.File
 import java.security.SecureRandom
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -38,12 +38,17 @@ class CameraViewModel(app: Application) : AndroidViewModel(app) {
 
     private val prefs = app.getSharedPreferences("camera", Context.MODE_PRIVATE)
 
-    private val _log = MutableStateFlow<List<String>>(emptyList())
-    val log: StateFlow<List<String>> = _log.asStateFlow()
+    private val logStore = LogStore(File(app.filesDir, "log.txt"), LOG_LINES)
+    val log: StateFlow<List<String>> = logStore.lines
 
     fun log(line: String) {
         val t = SimpleDateFormat("HH:mm:ss", Locale.US).format(Date())
-        _log.update { (it + "$t  $line").takeLast(LOG_LINES) }
+        logStore.add("$t  $line")
+    }
+
+    // Lines carry only the time, so each start records the date.
+    init {
+        log("App ${BuildConfig.VERSION_NAME} started, ${SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())}")
     }
 
     val ble = GoProBle(app) { log(it) }
