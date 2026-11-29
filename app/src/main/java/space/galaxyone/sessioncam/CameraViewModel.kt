@@ -269,7 +269,45 @@ class CameraViewModel(app: Application) : AndroidViewModel(app) {
         store.lastId = camera.id
         _activeId.value = camera.id
         if (known == null) log("Saved ${camera.name}")
-        if (!camera.passwordChanged) secureJob = launchSafe("Securing the camera") { replacePassword(camera) }
+        if (!camera.passwordChanged) secure("Securing the camera") { replacePassword(camera) }
+    }
+
+    private val _securing = MutableStateFlow(false)
+    /** Whether the Wi-Fi password is being replaced. */
+    val securing: StateFlow<Boolean> = _securing.asStateFlow()
+
+    private fun secure(label: String, block: suspend () -> Unit) {
+        _securing.value = true
+        secureJob = launchSafe(label) { block() }
+            .also { job -> job.invokeOnCompletion { _securing.value = false } }
+    }
+
+    /** Gives the connected camera a new random Wi-Fi password, when asked from Settings. */
+    fun rotatePassword() {
+        if (connectJob?.isActive == true || secureJob?.isActive == true) return
+        val camera = _activeId.value?.let { store.get(it) }
+        if (camera == null) {
+            log("Password change: connect to a saved camera first")
+            return
+        }
+        secure("Password change") {
+            if (!ble.isConnected || ble.readWifiText(GoProBle.WIFI_NAME) != camera.ssid) openBluetooth(camera)
+            replacePassword(camera)
+        }
+    }
+
+    /** Opens Bluetooth to the paired camera that has this camera's network name. */
+    private suspend fun openBluetooth(camera: SavedCamera) {
+        ble.disconnect()
+        val candidates = (listOfNotNull(ble.device(camera.bleAddress)) + ble.pairedCameras()).distinctBy { it.address }
+        for (device in candidates) {
+            if (!ble.connect(device)) continue
+            if (ble.readWifiText(GoProBle.WIFI_NAME) == camera.ssid) {
+                link = link.copy(bleAddress = device.address)
+                return
+            }
+            ble.disconnect()
+        }
     }
 
     /**
@@ -278,7 +316,7 @@ class CameraViewModel(app: Application) : AndroidViewModel(app) {
      */
     private suspend fun replacePassword(camera: SavedCamera) {
         if (!ble.isConnected || ble.readWifiText(GoProBle.WIFI_NAME) != camera.ssid) {
-            log("The Wi-Fi password is unchanged. Add this camera over Bluetooth to have it replaced.")
+            log("The Wi-Fi password is unchanged. Replacing it needs Bluetooth: add this camera from the Connect tab first.")
             return
         }
         val old = camera.password
@@ -377,6 +415,65 @@ class CameraViewModel(app: Application) : AndroidViewModel(app) {
     }
     fun locate(on: Boolean) = launchSafe("Locate") { api.locate(on) }
     fun sleepCamera() = launchSafe("Sleep") { api.sleep(); log("Camera sleeping") }
+
+    // ---------- Joining another network ----------
+
+    private val _networks = MutableStateFlow<List<GoProApi.WifiNetwork>>(emptyList())
+    /** What the camera's last scan found. */
+    val networks: StateFlow<List<GoProApi.WifiNetwork>> = _networks.asStateFlow()
+
+    private val _scanning = MutableStateFlow(false)
+    val scanning: StateFlow<Boolean> = _scanning.asStateFlow()
+
+    fun scanNetworks() {
+        if (_scanning.value) return
+        _scanning.value = true
+        launchSafe("Network scan") {
+            _networks.value = emptyList()
+            val id = api.startNetworkScan()
+            repeat(12) {
+                delay(2_500)
+                val scan = api.networkScan()
+                if (scan.id == id && scan.networks.isNotEmpty()) {
+                    _networks.value = scan.networks
+                    log("The camera found ${scan.networks.size} networks")
+                    return@launchSafe
+                }
+            }
+            log("The camera found no networks")
+        }.invokeOnCompletion { _scanning.value = false }
+    }
+
+    /**
+     * Asks the camera to join [network]. How the Session behaves afterwards isn't documented, so
+     * each step and what the camera reports are logged.
+     */
+    fun joinNetwork(network: GoProApi.WifiNetwork, password: String) = launchSafe("Join network") {
+        for ((name, send) in listOf("Save" to api::saveNetwork, "Join" to api::selectNetwork)) {
+            try {
+                send(network, password)
+                log("$name ${network.ssid}: the camera accepted the request")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                log("$name ${network.ssid}: ${e.message}")
+            }
+        }
+        var last = ""
+        repeat(10) {
+            delay(3_000)
+            val report = try {
+                val s = api.status().raw.optJSONObject("status")
+                "network '${s?.optString("29")}', state ${s?.opt("19")}/${s?.opt("22")}/${s?.opt("24")}"
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                "no answer on the camera's own network"
+            }
+            if (report != last) log("Camera reports: $report")
+            last = report
+        }
+    }
 
     // ---------- Settings ----------
 

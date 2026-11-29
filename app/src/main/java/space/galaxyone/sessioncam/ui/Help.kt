@@ -80,6 +80,12 @@ object Help {
     const val ACTIONS = "Set clock copies this phone's date and time to the camera, which stamps your files.\n\n" +
         "Locate makes the camera beep until you stop it, to help you find it.\n\n" +
         "Power off puts the camera to sleep. Wake on the Connect tab may bring it back while its Wi-Fi is still up."
+    const val ROTATE_PASSWORD = "Replaces the camera's Wi-Fi password with a new random one. Needs the " +
+        "camera to be paired with this phone over Bluetooth, which is used to confirm the change."
+    const val JOIN_NETWORK = "Asks the camera to join another Wi-Fi network, such as your home network. " +
+        "This isn't documented for the HERO4 Session: scanning works, but what the camera does after " +
+        "joining is still being worked out, and the app can't yet control it over that network.\n\n" +
+        "The password you enter is sent to the camera over its own Wi-Fi. The app doesn't save it."
     const val CHANGE_WIFI = "Gives the camera's network a new name and password. Afterwards, turn the camera's " +
         "wireless off and on and connect with the new details. A wireless reset on the camera brings the " +
         "password back to goprohero."

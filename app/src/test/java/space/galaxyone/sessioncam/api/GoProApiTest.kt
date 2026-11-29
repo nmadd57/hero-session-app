@@ -63,4 +63,48 @@ class GoProApiTest {
     fun emptyMediaListIsEmpty() {
         assertTrue(GoProApi.parseMediaList(JSONObject("{}")).isEmpty())
     }
+
+    @Test
+    fun networkScanIsParsedStrongestFirstWithoutDuplicates() {
+        val scan = GoProApi.parseNetworkScan(
+            JSONObject(
+                """{"scan_id":3,"total":4,"index":0,"index_count":4,"ssid_array":[
+                    {"ssid":"far","auth_type":1,"bars":0},
+                    {"ssid":"home","auth_type":1,"bars":1},
+                    {"ssid":"home","auth_type":1,"bars":3},
+                    {"ssid":"","auth_type":0,"bars":4},
+                    {"ssid":"cafe","auth_type":0,"bars":2}]}"""
+            )
+        )
+        assertEquals(3, scan.id)
+        assertEquals(listOf("home", "cafe", "far"), scan.networks.map { it.ssid })
+        assertTrue(scan.networks[1].isOpen)
+        assertFalse(scan.networks[0].isOpen)
+    }
+
+    @Test
+    fun emptyNetworkScanIsEmpty() {
+        val scan = GoProApi.parseNetworkScan(JSONObject("""{"scan_id":0,"total":0,"ssid_array":[]}"""))
+        assertTrue(scan.networks.isEmpty())
+    }
+
+    @Test
+    fun networkDetailsAreEncodedIntoTheRequest() {
+        val path = GoProApi.networkPath("select", GoProApi.WifiNetwork("My Home & Co", 1, 2), "p+ss word#1")
+        assertEquals(
+            "/gp/gpControl/command/wireless/ssid/select?ssid=My%20Home%20%26%20Co&auth_type=1&pw=p%2Bss%20word%231",
+            path,
+        )
+    }
+
+    @Test
+    fun joiningIsRefusedWithoutTheCameraNetworkAndKeepsThePasswordOutOfTheError() = runTest {
+        try {
+            offline.selectNetwork(GoProApi.WifiNetwork("home", 1, 2), "secretpass1")
+            fail("The request should have been refused")
+        } catch (e: IOException) {
+            assertFalse(e.message.orEmpty().contains("secretpass1"))
+        }
+        assertRefused { offline.startNetworkScan() }
+    }
 }

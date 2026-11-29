@@ -46,6 +46,27 @@ class GoProApi(private val networkProvider: () -> Network?) {
             return out.sortedByDescending { it.name }
         }
 
+        /** Reads the result of the camera's own Wi-Fi scan, strongest first. */
+        internal fun parseNetworkScan(json: JSONObject): NetworkScan {
+            val array = json.optJSONArray("ssid_array")
+            val networks = (0 until (array?.length() ?: 0)).map { i ->
+                val n = array!!.getJSONObject(i)
+                WifiNetwork(n.getString("ssid"), n.optInt("auth_type"), n.optInt("bars"))
+            }
+            return NetworkScan(
+                json.optInt("scan_id"),
+                networks.filter { it.ssid.isNotBlank() }.sortedByDescending { it.bars }.distinctBy { it.ssid },
+            )
+        }
+
+        /** The request that saves or selects (joins) a network. It contains the password. */
+        internal fun networkPath(command: String, network: WifiNetwork, password: String): String {
+            // The camera is given %20 for a space, as "+" may be taken literally.
+            fun encode(text: String) = URLEncoder.encode(text, "UTF-8").replace("+", "%20")
+            return "/gp/gpControl/command/wireless/ssid/$command" +
+                "?ssid=${encode(network.ssid)}&auth_type=${network.authType}&pw=${encode(password)}"
+        }
+
         private val WIFI_TEXT = Regex("[A-Za-z0-9_@-]{8,32}")
         fun isValidWifiName(name: String) = WIFI_TEXT.matches(name)
         fun isValidWifiPassword(password: String) = WIFI_TEXT.matches(password) && password != "goprohero"
@@ -58,6 +79,13 @@ class GoProApi(private val networkProvider: () -> Network?) {
         val isVideo get() = name.endsWith(".MP4", ignoreCase = true)
         val thumbnailUrl get() = "$BASE/gp/gpMediaMetadata?p=$folder/$name"
     }
+
+    /** A network the camera can see. [authType] is the camera's own code; 0 is an open network. */
+    data class WifiNetwork(val ssid: String, val authType: Int, val bars: Int) {
+        val isOpen get() = authType == 0
+    }
+
+    data class NetworkScan(val id: Int, val networks: List<WifiNetwork>)
 
     /** Subset of /gp/gpControl/status for HERO4 cameras. */
     data class Status(val recording: Boolean, val batteryLevel: Int?, val videoSecondsLeft: Int?, val raw: JSONObject) {
@@ -116,6 +144,31 @@ class GoProApi(private val networkProvider: () -> Network?) {
         require(isValidWifiName(name) && isValidWifiPassword(password)) { "Name or password not allowed" }
         // The error for a failed request must not include the password.
         get("/gp/gpControl/command/wireless/ap/ssid?ssid=$name&pw=$password", label = "Wi-Fi change")
+    }
+
+    // ---------- Joining another network ----------
+
+    /** Asks the camera to look for networks. Returns the scan's id, to match against [networkScan]. */
+    suspend fun startNetworkScan(): Int =
+        JSONObject(get("/gp/gpControl/command/wireless/ssid/scan?p=1")).optInt("scan_id")
+
+    suspend fun networkScan(): NetworkScan =
+        parseNetworkScan(JSONObject(get("/gp/gpControl/command/wireless/ssid/list")))
+
+    suspend fun saveNetwork(network: WifiNetwork, password: String) =
+        sendNetwork("save", network, password)
+
+    suspend fun selectNetwork(network: WifiNetwork, password: String) =
+        sendNetwork("select", network, password)
+
+    private suspend fun sendNetwork(command: String, network: WifiNetwork, password: String) {
+        try {
+            get(networkPath(command, network, password), label = "network $command")
+        } catch (e: IOException) {
+            // Some errors quote the address, which holds the password.
+            val reason = e.message?.takeIf { it.startsWith("HTTP ") } ?: "no reply from the camera"
+            throw IOException(reason)
+        }
     }
 
     suspend fun info(): JSONObject = JSONObject(get("/gp/gpControl/info"))

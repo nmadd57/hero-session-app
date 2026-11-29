@@ -43,7 +43,7 @@ The camera only streams to a phone it has been paired with over Wi-Fi. This is n
 | **Connect** | See Wi-Fi, Bluetooth, battery and recording status; disconnect, wake or sleep the camera; connect by hand; copy the log |
 | **Live** | Watch the preview, record or shoot, switch between video, looping, photo, burst and time lapse, and change each mode's settings |
 | **Media** | Browse files with thumbnails, play a video straight from the camera, download to `Movies/SessionCam` or `Pictures/SessionCam` |
-| **Settings** | Orientation, default mode, LED, beeps, video format, preview stream, clock, locate, power off, and the camera's Wi-Fi name and password |
+| **Settings** | Orientation, default mode, LED, beeps, video format, preview stream, clock, locate, power off, the camera's Wi-Fi name and password (or a new random one), and an experimental option to join the camera to another network |
 
 An ⓘ button next to a setting explains what it does.
 

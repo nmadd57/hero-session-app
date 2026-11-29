@@ -13,6 +13,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -83,6 +84,7 @@ fun CameraScreen(vm: CameraViewModel, modifier: Modifier = Modifier) {
         }
 
         WifiSection(vm)
+        NetworkSection(vm)
     }
 }
 
@@ -92,6 +94,8 @@ private fun WifiSection(vm: CameraViewModel) {
     var password by remember { mutableStateOf("") }
     var repeat by remember { mutableStateOf("") }
     var confirming by remember { mutableStateOf(false) }
+    var rotating by remember { mutableStateOf(false) }
+    val securing by vm.securing.collectAsState()
 
     val problem = when {
         !GoProApi.isValidWifiName(name) -> "Name: 8–32 letters, digits, - _ or @"
@@ -102,6 +106,14 @@ private fun WifiSection(vm: CameraViewModel) {
 
     Group("Camera Wi-Fi", "Change the network name and password") {
         Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Random password", Modifier.weight(1f))
+            InfoButton("Random password", Help.ROTATE_PASSWORD)
+        }
+        AppButton({ rotating = true }, enabled = !securing) {
+            Text(if (securing) "Changing the password…" else "Replace with a random password")
+        }
+        HorizontalDivider()
+        Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Before you change it", Modifier.weight(1f))
             InfoButton("Changing the Wi-Fi", Help.CHANGE_WIFI)
         }
@@ -109,7 +121,27 @@ private fun WifiSection(vm: CameraViewModel) {
         PasswordField("New password", password) { password = it }
         PasswordField("Repeat new password", repeat) { repeat = it }
         if (password.isNotEmpty() && problem != null) Text(problem, color = MaterialTheme.colorScheme.error)
-        AppButton({ confirming = true }, enabled = problem == null) { Text("Change Wi-Fi") }
+        AppButton({ confirming = true }, enabled = problem == null && !securing) { Text("Change Wi-Fi") }
+    }
+
+    if (rotating) {
+        AlertDialog(
+            onDismissRequest = { rotating = false },
+            title = { Text("Replace the Wi-Fi password?") },
+            text = {
+                Text(
+                    "The app makes a new random password, checks it over Bluetooth and reconnects with it. " +
+                        "Anything else that uses the old password will need the new one, shown under Cameras → Edit."
+                )
+            },
+            confirmButton = {
+                TextButton({
+                    rotating = false
+                    vm.rotatePassword()
+                }) { Text("Replace") }
+            },
+            dismissButton = { TextButton({ rotating = false }) { Text("Cancel") } },
+        )
     }
 
     if (confirming) {
@@ -132,6 +164,58 @@ private fun WifiSection(vm: CameraViewModel) {
                 }) { Text("Change") }
             },
             dismissButton = { TextButton({ confirming = false }) { Text("Cancel") } },
+        )
+    }
+}
+
+/** Asking the camera to join an ordinary Wi-Fi network instead of waiting for the phone. */
+@Composable
+private fun NetworkSection(vm: CameraViewModel) {
+    val networks by vm.networks.collectAsState()
+    val scanning by vm.scanning.collectAsState()
+    var chosen by remember { mutableStateOf<GoProApi.WifiNetwork?>(null) }
+    var password by remember { mutableStateOf("") }
+
+    Group("Join a Wi-Fi network", "Experimental. The app itself connects to the camera directly") {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Before you try it", Modifier.weight(1f))
+            InfoButton("Joining a network", Help.JOIN_NETWORK)
+        }
+        AppButton({ vm.scanNetworks() }, enabled = !scanning) {
+            Text(if (scanning) "Scanning…" else "Scan from the camera")
+        }
+        networks.forEach { network ->
+            AppOutlinedButton({ chosen = network; password = "" }, Modifier.fillMaxWidth()) {
+                Text("${network.ssid}  ·  ${if (network.isOpen) "open" else "password"}")
+            }
+        }
+        Text("The result appears in the log on the Connect tab.", style = MaterialTheme.typography.bodySmall)
+    }
+
+    chosen?.let { network ->
+        AlertDialog(
+            onDismissRequest = { chosen = null },
+            title = { Text("Send the camera to ${network.ssid}?") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        "The camera may leave its own network, which disconnects the app. To get it back, turn " +
+                            "the camera's wireless off and on. A wireless reset also restores it."
+                    )
+                    if (!network.isOpen) PasswordField("Password for ${network.ssid}", password) { password = it }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    {
+                        vm.joinNetwork(network, password)
+                        chosen = null
+                        password = ""
+                    },
+                    enabled = network.isOpen || password.length >= 8,
+                ) { Text("Join") }
+            },
+            dismissButton = { TextButton({ chosen = null }) { Text("Cancel") } },
         )
     }
 }
