@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Development · SessionCam</title>
+<meta name="description" content="Building SessionCam, how releases work, and the camera interfaces it uses.">
+<link rel="canonical" href="https://session.cam/docs/development.html">
+<link rel="icon" type="image/png" href="../favicon.png">
+<link rel="apple-touch-icon" href="../logo.png">
+<link rel="stylesheet" href="../style.css">
+<meta property="og:title" content="Development · SessionCam">
+<meta property="og:description" content="Building SessionCam, how releases work, and the camera interfaces it uses.">
+<meta property="og:url" content="https://session.cam/docs/development.html">
+<meta property="og:image" content="https://session.cam/logo.png">
+</head>
+<body>
+<div class="wrap">
+<nav class="top" aria-label="Site"><a href="../">Home</a><a href="../docs/" class=on>Docs</a><a href="https://github.com/nmadd57/hero-session-app/releases/latest">Download</a><a href="https://github.com/nmadd57/hero-session-app">GitHub</a></nav>
+<header>
+  <img src="../logo.png" alt="" width="88" height="88">
+  <h1>SessionCam<small>Documentation</small></h1>
+</header>
+<nav class="sub" aria-label="Documentation"><a href="./">Getting started</a><a href="using.html">Using the app</a><a href="settings.html">Settings</a><a href="troubleshooting.html">Troubleshooting</a><a href="development.html" aria-current="page">Development</a></nav>
+<main>
+<p class="lead">SessionCam is written in Kotlin with Jetpack Compose. The <a href="https://github.com/nmadd57/hero-session-app">source is on GitHub</a>.</p>
+<h2 class="section">Build and test</h2>
+<p>Open the project in an Android Studio version that supports Android Gradle plugin 9.5 and press <strong>Run</strong>, or use a terminal:</p>
+<pre>git clone https://github.com/nmadd57/hero-session-app.git
+cd hero-session-app
+./gradlew installDebug        # build and install on a connected phone
+./gradlew testDebugUnitTest   # unit tests, no phone or camera needed</pre>
+<p>A local build is signed with your own debug key, so it can&#39;t install over a release.</p>
+<h2 class="section">Releases</h2>
+<p>Pushes to <code>main</code> and pull requests run the tests and build an unsigned APK. A <code>v*</code> tag also signs a release APK and publishes it. A failing test blocks the release.</p>
+<p>The SHA-256 fingerprint of the release signing certificate is:</p>
+<pre>f7462e3608099bdb39ac5437034e77416bcfd9624562c5457302a1dfff3937ab</pre>
+<p>You can check a download with <code>apksigner verify --print-certs</code>.</p>
+<h2 class="section">How it talks to the camera</h2>
+<div class="scroll"><table><thead><tr><th>Purpose</th><th>Interface</th></tr></thead><tbody><tr><td>Control, settings, status</td><td>HTTP on <code>10.5.5.9</code> under <code>/gp/gpControl</code></td></tr><tr><td>Media list</td><td><code>/gp/gpMediaList</code></td></tr><tr><td>Preview pairing</td><td><code>/gpPair</code> over HTTPS, in an old TLS version the camera requires</td></tr><tr><td>Live preview</td><td>MPEG-TS over UDP port 8554, with a 12-byte header on each packet and a regular keep-alive</td></tr><tr><td>Wake</td><td>A Wake-on-LAN packet to UDP port 9</td></tr><tr><td>Bluetooth</td><td>Reading the Wi-Fi name, password and battery level, and turning Wi-Fi on and off</td></tr></tbody></table></div>
+<h2 class="section">References</h2>
+<ul>
+<li><a href="https://github.com/KonradIT/goprowifihack">KonradIT/goprowifihack</a>, the HERO4 Wi-Fi API</li>
+<li><a href="https://gopro.github.io/OpenGoPro/docs/ble/protocol/ble_setup">Open GoPro Bluetooth documentation</a></li>
+<li><a href="https://github.com/KonradIT/gopro-ble-py">KonradIT/gopro-ble-py</a></li>
+</ul>
+</main>
+<footer>
+<p>SessionCam is an independent project. It isn't made, endorsed or supported by GoPro. GoPro and HERO are trademarks of GoPro, Inc.</p>
+<p><a href="https://github.com/nmadd57/hero-session-app">Source on GitHub</a></p>
+</footer>
+</div>
+</body>
+</html>

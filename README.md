@@ -7,6 +7,8 @@
 
 Control a GoPro HERO4 Session from an Android phone, without GoPro Quik. Connect over Bluetooth and Wi-Fi, watch the live preview, change settings, and play or download what's on the card. Android 10 or newer. No Google services, no account.
 
+**Website and docs: [session.cam](https://session.cam)**
+
 > [!CAUTION]
 > **Adding a camera over Bluetooth replaces its Wi-Fi password with a random one.** The app keeps it, and **Edit** on the Cameras screen shows it. If you're ever locked out, reset the camera's wireless settings.
 
@@ -102,6 +104,8 @@ A local build is signed with your own debug key, so it can't install over a rele
 
 Pushes to `main` and pull requests run the tests and build an unsigned APK. Pushing a `v*` tag also signs a release APK and publishes it ([`build.yml`](.github/workflows/build.yml)). A failing test blocks the release.
 
+The website at [session.cam](https://session.cam) is the static files in `site/`, published by [`pages.yml`](.github/workflows/pages.yml) when they change on `main`.
+
 The signing key lives in the repository's Actions secrets (`SIGNING_KEYSTORE_BASE64`, `SIGNING_PASSWORD`), and only the release job can read it. Keep a backup: without it, a new key means uninstalling the app again.
 
 </details>
@@ -130,4 +134,4 @@ Paths are under `app/src/main/java/space/galaxyone/sessioncam/`.
 ## References
 
 - Wi-Fi API: [KonradIT/goprowifihack](https://github.com/KonradIT/goprowifihack) (HERO4 section)
-- Bluetooth: [Open GoPro](https://gopro.github.io/OpenGoPro/ble) and [KonradIT/gopro-ble-py](https://github.com/KonradIT/gopro-ble-py)
+- Bluetooth: [Open GoPro](https://gopro.github.io/OpenGoPro/docs/ble/protocol/ble_setup) and [KonradIT/gopro-ble-py](https://github.com/KonradIT/gopro-ble-py)

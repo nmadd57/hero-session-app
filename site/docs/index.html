@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Getting started · SessionCam</title>
+<meta name="description" content="Install SessionCam, add a HERO4 Session and pair it for the live preview.">
+<link rel="canonical" href="https://session.cam/docs/">
+<link rel="icon" type="image/png" href="../favicon.png">
+<link rel="apple-touch-icon" href="../logo.png">
+<link rel="stylesheet" href="../style.css">
+<meta property="og:title" content="Getting started · SessionCam">
+<meta property="og:description" content="Install SessionCam, add a HERO4 Session and pair it for the live preview.">
+<meta property="og:url" content="https://session.cam/docs/">
+<meta property="og:image" content="https://session.cam/logo.png">
+</head>
+<body>
+<div class="wrap">
+<nav class="top" aria-label="Site"><a href="../">Home</a><a href="../docs/" class=on>Docs</a><a href="https://github.com/nmadd57/hero-session-app/releases/latest">Download</a><a href="https://github.com/nmadd57/hero-session-app">GitHub</a></nav>
+<header>
+  <img src="../logo.png" alt="" width="88" height="88">
+  <h1>SessionCam<small>Documentation</small></h1>
+</header>
+<nav class="sub" aria-label="Documentation"><a href="./" aria-current="page">Getting started</a><a href="using.html">Using the app</a><a href="settings.html">Settings</a><a href="troubleshooting.html">Troubleshooting</a><a href="development.html">Development</a></nav>
+<main>
+<p class="lead">From a fresh install to a live picture from the camera.</p>
+<h2 class="section">What you need</h2>
+<ul>
+<li>A GoPro HERO4 Session. Other HERO4-era cameras haven&#39;t been tried and may behave differently.</li>
+<li>An Android phone running Android 10 or newer.</li>
+</ul>
+<section class="step"><h2><span class="n">1</span>Install the app</h2>
+<ol class="steps"><li>On your phone, download the APK from the <a href="https://github.com/nmadd57/hero-session-app/releases/latest">latest release</a>.</li><li>Open it. If Android asks, allow your browser or file manager to install apps.</li><li>Open SessionCam and allow the Bluetooth permission. Android 10 and 11 ask for location instead, which they require for Bluetooth scanning.</li></ol><p class="hint">From version 0.5.2, a newer release installs over the old one and keeps your saved cameras. Anything older has to be uninstalled once.</p>
+</section>
+<section class="step"><h2><span class="n">2</span>Add your camera</h2>
+<ol class="steps"><li>Start app pairing on the camera.</li><li>In the app, open <strong>Cameras</strong>, tap <strong>Add camera</strong>, then <strong>Search for camera</strong>. If more than one camera is found, tap yours.</li><li>When Android asks for the PIN, type <code>00</code> followed by the camera&#39;s four digits.</li><li>Approve the system dialog to join the camera&#39;s Wi-Fi.</li></ol><p>The app turns the camera&#39;s Wi-Fi on, reads its name and password, and joins. Once the camera answers, it&#39;s saved on the Cameras screen and its Wi-Fi password is replaced with a random one. The app reconnects with the new password.</p>
+</section>
+<section class="step" id="preview"><h2><span class="n">3</span>Pair for the live preview</h2>
+<p>The camera only streams to a phone it has been paired with over Wi-Fi. This is needed once, and it&#39;s separate from the Bluetooth pairing above.</p>
+<ol class="steps"><li>With the phone connected to the camera, start app pairing on the camera again.</li><li>On the <strong>Connect</strong> tab, open <strong>Manual connection and pairing</strong>.</li><li>Enter the four-digit PIN the camera shows and tap <strong>Pair</strong>. The PIN expires after a few minutes.</li><li>Open the <strong>Live</strong> tab.</li></ol></section>
+
+<h2 class="section">Connecting without Bluetooth</h2>
+<p>If Bluetooth doesn&#39;t work, join the camera by hand:</p>
+<ol class="steps"><li>On the camera, turn the wireless on and choose app mode.</li><li>On the <strong>Connect</strong> tab, open <strong>Manual connection and pairing</strong>.</li><li>Enter the network name and password and tap <strong>Connect</strong>. The factory password is <code>goprohero</code>.</li><li>The log should show <code>Camera: HERO4 Session, firmware …</code></li></ol>
+<p>The password is only replaced automatically when Bluetooth is connected to the camera. The camera&#39;s network has no internet access, which is normal.</p>
+</main>
+<footer>
+<p>SessionCam is an independent project. It isn't made, endorsed or supported by GoPro. GoPro and HERO are trademarks of GoPro, Inc.</p>
+<p><a href="https://github.com/nmadd57/hero-session-app">Source on GitHub</a></p>
+</footer>
+</div>
+</body>
+</html>
