@@ -33,6 +33,8 @@ import java.util.Locale
 
 private const val ATTEMPTS = 5
 private const val LOG_LINES = 500
+// Live preview stream: bit rate (62) and window size (64).
+private val PREVIEW_STREAM_SETTINGS = setOf(62, 64)
 
 class CameraViewModel(app: Application) : AndroidViewModel(app) {
 
@@ -522,6 +524,13 @@ class CameraViewModel(app: Application) : AndroidViewModel(app) {
 
     fun applySetting(setting: CameraSchema.Setting, option: CameraSchema.Option) = change(setting.name) {
         api.changeSetting(setting.id, option.value)
+        if (setting.id in PREVIEW_STREAM_SETTINGS && keepAliveJob?.isActive == true) {
+            // Bit rate and window size are read by the camera's encoder only when a stream session
+            // actually starts, not on the "restart" ping change() sends for every other setting.
+            api.stopPreviewStream()
+            delay(1_000)
+            api.startPreviewStream()
+        }
         val updated = refreshStatus()
         if (updated.settings[setting.id] == option.value) log("${setting.name} → ${option.label}")
         else log("${setting.name}: the camera didn't switch to ${option.label}")
