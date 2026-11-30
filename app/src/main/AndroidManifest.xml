@@ -38,5 +38,17 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- Android Auto, as an IOT-category car app: no video, button/list controls only. -->
+        <meta-data android:name="androidx.car.app.minCarApiLevel" android:value="1" />
+        <service
+            android:name=".car.SessionCamCarAppService"
+            android:exported="true"
+            android:label="SessionCam">
+            <intent-filter>
+                <action android:name="androidx.car.app.CarAppService" />
+                <category android:name="androidx.car.app.category.IOT" />
+            </intent-filter>
+        </service>
     </application>
 </manifest>
