@@ -79,9 +79,9 @@ fun CameraScreen(vm: CameraViewModel, modifier: Modifier = Modifier) {
         }
 
         WifiSection(vm)
-        NetworkSection(vm)
         DangerZoneSection(vm)
         DebugConsoleSection(vm)
+        NetworkSection(vm)
     }
 }
 
@@ -263,11 +263,16 @@ private fun NetworkSection(vm: CameraViewModel) {
     var chosen by remember { mutableStateOf<GoProApi.WifiNetwork?>(null) }
     var password by remember { mutableStateOf("") }
 
-    Group("Join a Wi-Fi network", "Experimental. The app itself connects to the camera directly") {
+    Group("Join a Wi-Fi network", "Doesn't work yet — a camera firmware bug, not this app") {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Before you try it", Modifier.weight(1f))
             InfoButton("Joining a network", Help.JOIN_NETWORK)
         }
+        Text(
+            "Doesn't work: a firmware bug stops the camera reading back a secured network's password " +
+                "correctly. Left here in case GoPro ever fixes it.",
+            color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall,
+        )
         AppButton({ vm.scanNetworks() }, enabled = !scanning) {
             Text(if (scanning) "Scanning…" else "Scan from the camera")
         }

@@ -77,8 +77,7 @@ object Help {
     const val PAIRING = "Needed once, before the camera will stream the live preview to this phone. Start app " +
         "pairing on the camera, then enter the 4-digit PIN it shows. The PIN isn't the Wi-Fi password, and " +
         "it expires after a few minutes."
-    const val ACTIONS = "Set clock copies this phone's date and time to the camera, which stamps your files.\n\n" +
-        "Locate makes the camera beep while the switch is on, to help you find it."
+    const val ACTIONS = "Set clock copies this phone's date and time to the camera, which stamps your files."
     const val POWER = "Sleep is low power. Wake on the Connect tab may bring it back while its Wi-Fi is still up.\n\n" +
         "Shutdown is a hard power-off, the same as holding the shutter button down, not standby. The camera " +
         "needs its button pressed to come back, not Wake."
@@ -92,8 +91,9 @@ object Help {
     const val ROTATE_PASSWORD = "Replaces the camera's Wi-Fi password with a new random one. Needs the " +
         "camera to be paired with this phone over Bluetooth, which is used to confirm the change."
     const val JOIN_NETWORK = "Asks the camera to join another Wi-Fi network, such as your home network. " +
-        "This isn't documented for the HERO4 Session: scanning works, but what the camera does after " +
-        "joining is still being worked out, and the app can't yet control it over that network.\n\n" +
+        "Scanning works, but joining does not: it's a firmware bug (confirmed on HX1.01.02.00), not something " +
+        "this app can fix. The camera zeroes part of the encryption key it uses to store a secured network's " +
+        "password, so it can never read a correct password back. Kept here in case GoPro ever fixes it.\n\n" +
         "The password you enter is sent to the camera over its own Wi-Fi. The app doesn't save it."
     const val CHANGE_WIFI = "Gives the camera's network a new name and password. Afterwards, turn the camera's " +
         "wireless off and on and connect with the new details. A wireless reset on the camera brings the " +
