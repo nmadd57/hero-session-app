@@ -420,6 +420,30 @@ class CameraViewModel(app: Application) : AndroidViewModel(app) {
     }
     fun locate(on: Boolean) = launchSafe("Locate") { api.locate(on) }
     fun sleepCamera() = launchSafe("Sleep") { api.sleep(); log("Camera sleeping") }
+    fun shutdownCamera() = launchSafe("Shutdown") { api.shutdown(); log("Camera shutting down") }
+    fun tagMoment() = launchSafe("Tag moment") { api.tagMoment(); log("Moment tagged") }
+    fun tagMomentPlayback() = launchSafe("Tag moment") { api.tagMomentPlayback(); log("Moment tagged during playback") }
+
+    fun factoryReset() = launchSafe("Factory reset") {
+        api.factoryReset()
+        log("Camera factory reset. Its Wi-Fi name and password have gone back to default.")
+    }
+    fun deleteAllMedia() = launchSafe("Delete all") {
+        api.deleteAll()
+        log("All photos and videos deleted from the camera's SD card.")
+    }
+
+    // ---------- Debug console ----------
+
+    private val _debugResponse = MutableStateFlow("")
+    val debugResponse: StateFlow<String> = _debugResponse.asStateFlow()
+
+    fun sendDebugCommand(path: String) = launchSafe("Debug console") {
+        _debugResponse.value = "…"
+        val body = api.rawRequest(path)
+        _debugResponse.value = body
+        log("Debug console: GET $path")
+    }
 
     // ---------- Joining another network ----------
 

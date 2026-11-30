@@ -70,7 +70,8 @@ fun CameraScreen(vm: CameraViewModel, modifier: Modifier = Modifier) {
             }
         }
 
-        Group("Actions", "Clock, locate, power") {
+        var shuttingDown by remember { mutableStateOf(false) }
+        Group("Actions", "Clock, locate, power, moments") {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("What these do", Modifier.weight(1f))
                 InfoButton("Actions", Help.ACTIONS)
@@ -79,12 +80,122 @@ fun CameraScreen(vm: CameraViewModel, modifier: Modifier = Modifier) {
                 AppOutlinedButton({ vm.syncClock() }) { Text("Set clock from phone") }
                 AppOutlinedButton({ vm.locate(true) }) { Text("Locate: start beeping") }
                 AppOutlinedButton({ vm.locate(false) }) { Text("Stop locating") }
-                AppOutlinedButton({ vm.sleepCamera() }) { Text("Power off camera") }
+                AppOutlinedButton({ vm.sleepCamera() }) { Text("Sleep") }
+                AppOutlinedButton({ shuttingDown = true }) { Text("Shutdown camera") }
+                AppOutlinedButton({ vm.tagMoment() }) { Text("Tag this moment") }
+                AppOutlinedButton({ vm.tagMomentPlayback() }) { Text("Tag moment (during playback)") }
             }
+        }
+        if (shuttingDown) {
+            AlertDialog(
+                onDismissRequest = { shuttingDown = false },
+                title = { Text("Shut the camera down?") },
+                text = {
+                    Text(
+                        "A hard power-off, the same as holding the shutter button until the camera switches off. " +
+                            "Not standby: anything unsaved stops immediately, and you'll need to press the camera's " +
+                            "own button to turn it back on."
+                    )
+                },
+                confirmButton = { TextButton({ shuttingDown = false; vm.shutdownCamera() }) { Text("Shutdown") } },
+                dismissButton = { TextButton({ shuttingDown = false }) { Text("Cancel") } },
+            )
         }
 
         WifiSection(vm)
         NetworkSection(vm)
+        DangerZoneSection(vm)
+        DebugConsoleSection(vm)
+    }
+}
+
+@Composable
+private fun DangerZoneSection(vm: CameraViewModel) {
+    var resetting by remember { mutableStateOf(false) }
+    var resetTyped by remember { mutableStateOf("") }
+    var deleting by remember { mutableStateOf(false) }
+    var deleteTyped by remember { mutableStateOf("") }
+
+    Group("Danger zone", "Factory reset, delete everything") {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("What these do", Modifier.weight(1f))
+            InfoButton("Danger zone", Help.DANGER_ZONE)
+        }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            AppOutlinedButton({ resetting = true }) { Text("Factory reset") }
+            AppOutlinedButton({ deleting = true }) { Text("Delete all photos and videos") }
+        }
+    }
+
+    if (resetting) {
+        AlertDialog(
+            onDismissRequest = { resetting = false; resetTyped = "" },
+            title = { Text("Factory reset the camera?") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        "Erases the camera's settings and its Wi-Fi name and password, back to default. " +
+                            "It does not delete photos or videos. This cannot be undone."
+                    )
+                    OutlinedTextField(
+                        resetTyped, { resetTyped = it }, Modifier.fillMaxWidth(), singleLine = true,
+                        label = { Text("Type RESET to confirm") },
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    { resetting = false; resetTyped = ""; vm.factoryReset() },
+                    enabled = resetTyped == "RESET",
+                ) { Text("Factory reset") }
+            },
+            dismissButton = { TextButton({ resetting = false; resetTyped = "" }) { Text("Cancel") } },
+        )
+    }
+
+    if (deleting) {
+        AlertDialog(
+            onDismissRequest = { deleting = false; deleteTyped = "" },
+            title = { Text("Delete everything on the SD card?") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Permanently erases every photo and video on the camera. This cannot be undone.")
+                    OutlinedTextField(
+                        deleteTyped, { deleteTyped = it }, Modifier.fillMaxWidth(), singleLine = true,
+                        label = { Text("Type DELETE to confirm") },
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    { deleting = false; deleteTyped = ""; vm.deleteAllMedia() },
+                    enabled = deleteTyped == "DELETE",
+                ) { Text("Delete all", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { TextButton({ deleting = false; deleteTyped = "" }) { Text("Cancel") } },
+        )
+    }
+}
+
+@Composable
+private fun DebugConsoleSection(vm: CameraViewModel) {
+    var path by remember { mutableStateOf("/gp/gpControl/status") }
+    val response by vm.debugResponse.collectAsState()
+
+    Group("Debug console", "Send any path straight to the camera") {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("What this does", Modifier.weight(1f))
+            InfoButton("Debug console", Help.DEBUG_CONSOLE)
+        }
+        OutlinedTextField(path, { path = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Path") })
+        AppOutlinedButton({ vm.sendDebugCommand(path) }) { Text("Send") }
+        if (response.isNotEmpty()) {
+            Text(
+                response.take(4000),
+                Modifier.fillMaxWidth().padding(top = 8.dp),
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
     }
 }
 

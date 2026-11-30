@@ -112,6 +112,17 @@ class GoProApi(private val networkProvider: () -> Network?) {
     suspend fun stopPreviewStream() = get("/gp/gpControl/execute?p1=gpStream&c1=stop")
     suspend fun locate(on: Boolean) = get("/gp/gpControl/command/system/locate?p=${if (on) 1 else 0}")
     suspend fun sleep() = get("/gp/gpControl/command/system/sleep")
+    /** A real power-off, unlike [sleep]'s low-power standby. Undocumented. */
+    suspend fun shutdown() = get("/gp/gpControl/command/system/shutdown")
+    /** Erases camera settings and the Wi-Fi name/password back to defaults. Not photos/videos. Undocumented. */
+    suspend fun factoryReset() = get("/gp/gpControl/command/system/factory_reset")
+    /** Deletes every photo and video on the SD card. Undocumented. */
+    suspend fun deleteAll() = get("/gp/gpControl/command/storage/delete/all")
+    suspend fun tagMoment() = get("/gp/gpControl/command/storage/tag_moment")
+    suspend fun tagMomentPlayback() = get("/gp/gpControl/command/storage/tag_moment/playback")
+
+    /** Sends an arbitrary path to the camera and returns the raw response, for the debug console. */
+    suspend fun rawRequest(path: String): String = get(path)
 
     /**
      * One-time pairing with the 4-digit PIN shown on the camera. The phone must

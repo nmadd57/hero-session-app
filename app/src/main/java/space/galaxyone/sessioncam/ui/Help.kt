@@ -79,7 +79,15 @@ object Help {
         "it expires after a few minutes."
     const val ACTIONS = "Set clock copies this phone's date and time to the camera, which stamps your files.\n\n" +
         "Locate makes the camera beep until you stop it, to help you find it.\n\n" +
-        "Power off puts the camera to sleep. Wake on the Connect tab may bring it back while its Wi-Fi is still up."
+        "Sleep is low power. Wake on the Connect tab may bring it back while its Wi-Fi is still up.\n\n" +
+        "Shutdown is a hard power-off, the same as holding the shutter button down, not standby. The camera " +
+            "needs its button pressed to come back, not Wake.\n\n" +
+        "Tag moment marks right now as a HiLight, the same as pressing the camera's own button during recording."
+    const val DANGER_ZONE = "Factory reset erases the camera's settings and its Wi-Fi name and password, back " +
+        "to default. It does not delete photos or videos.\n\n" +
+        "Delete all permanently erases every photo and video on the SD card. Neither can be undone."
+    const val DEBUG_CONSOLE = "Sends a raw path straight to the camera and shows what it replies, for poking " +
+        "at commands this app doesn't otherwise expose. Start with /gp/gpControl/status."
     const val ROTATE_PASSWORD = "Replaces the camera's Wi-Fi password with a new random one. Needs the " +
         "camera to be paired with this phone over Bluetooth, which is used to confirm the change."
     const val JOIN_NETWORK = "Asks the camera to join another Wi-Fi network, such as your home network. " +
