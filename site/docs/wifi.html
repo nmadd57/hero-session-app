@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wi-Fi networking · SessionCam</title>
+<meta name="description" content="Why the HERO4 Session can't join a secured Wi-Fi network, and everything else learned about its Wi-Fi stack.">
+<link rel="canonical" href="https://session.cam/docs/wifi.html">
+<link rel="icon" type="image/png" href="../favicon.png">
+<link rel="apple-touch-icon" href="../logo.png">
+<link rel="stylesheet" href="../style.css">
+<meta property="og:title" content="Wi-Fi networking · SessionCam">
+<meta property="og:description" content="Why the HERO4 Session can't join a secured Wi-Fi network, and everything else learned about its Wi-Fi stack.">
+<meta property="og:url" content="https://session.cam/docs/wifi.html">
+<meta property="og:image" content="https://session.cam/logo.png">
+</head>
+<body>
+<div class="wrap">
+<nav class="top" aria-label="Site"><a href="../">Home</a><a href="../docs/" class=on>Docs</a><a href="https://github.com/nmadd57/hero-session-app/releases/latest">Download</a><a href="https://github.com/nmadd57/hero-session-app">GitHub</a></nav>
+<header>
+  <img src="../logo.png" alt="" width="88" height="88">
+  <h1>SessionCam<small>Documentation</small></h1>
+</header>
+<nav class="sub" aria-label="Documentation"><a href="./">Getting started</a><a href="using.html">Using the app</a><a href="settings.html">Settings</a><a href="troubleshooting.html">Troubleshooting</a><a href="wifi.html" aria-current="page">Wi-Fi networking</a><a href="firmware.html">Firmware</a><a href="development.html">Development</a></nav>
+<main>
+<p class="lead">GoPro no longer supports the HERO4 Session. This page documents what was found by probing the camera and disassembling its firmware (HX1.01.02.00), since nothing else does.</p>
+
+<div class="note"><strong>Joining the camera to a secured Wi-Fi network does not work, and it's a firmware bug that can't be fixed from the app.</strong> See below.</div>
+
+<h2 class="section">Why "Join a network" doesn't work</h2>
+<p>The camera's own firmware has a one-byte bug in the function that encrypts a saved Wi-Fi password before storing it. Right after deriving the encryption key from the password, it clears a buffer that overlaps the key's first byte by one, zeroing it before every encryption. Decryption later derives the key the normal way, with no such override — so it only matches if the real key happened to start with a zero byte anyway, about a 1-in-256 chance. In practice, saving any secured network's password and then trying to connect fails every time, with the camera logging <code>Password for STA too short!</code> regardless of the password's actual length or content.</p>
+<p>This was confirmed directly: with the camera's hidden debug logging turned on, the exact same ciphertext comes back out of decryption as went into encryption, but decryption itself fails (<code>DecryptFinal=0</code>), and the "too short" rejection follows immediately. It isn't about password length, content, Wi-Fi channel, WPA version, or router settings — all of those were tested and ruled out individually first.</p>
+<p>Open (unsecured) networks were never confirmed working end to end, but should work in principle, since the password check doesn't apply to them.</p>
+<p>A firmware patch for this exists (see <a href="firmware.html#patch">Firmware</a>), but applying it to a real camera is still unresolved — the camera's SD-card update process rejects the patched image for a separate reason that hasn't been found yet.</p>
+
+<h2 class="section">The join flow</h2>
+<p>None of this is in GoPro's public API docs for any HERO4 model. The web API has hidden endpoints under <code>wireless/ssid/</code>:</p>
+<div class="scroll"><table><thead><tr><th>Path</th><th>What it does</th></tr></thead><tbody>
+<tr><td><code>scan?p=1</code></td><td>Starts a scan, returns a <code>scan_id</code></td></tr>
+<tr><td><code>list</code></td><td>Nearby networks: name, whether they need a password, signal bars</td></tr>
+<tr><td><code>save</code> / <code>select</code></td><td>Saves/joins a network (<code>ssid</code>, <code>auth_type</code>, <code>pw</code>)</td></tr>
+<tr><td><code>delete</code></td><td>Removes a saved network</td></tr>
+</tbody></table></div>
+<p>Internally these get forwarded as short two-letter messages (<code>CQ</code> quick-save, <code>CT</code> select, <code>CL</code> promote/add, <code>CD</code> delete) to the camera's Wi-Fi process, which also accepts network-enable and wireless-mode messages the same way.</p>
+
+<h2 class="section">Other findings</h2>
+<ul>
+<li>The factory default Wi-Fi password is <code>goprohero</code>, confirmed in the app's own help text and in the firmware.</li>
+<li>Over Bluetooth, once paired, the camera's Wi-Fi name and password can be read directly — this is how the app's auto-connect and password rotation work.</li>
+<li>The camera can write a very detailed debug log to the SD card on request, which includes passwords in plain text while it's on. Useful for diagnosis, not something to leave enabled.</li>
+</ul>
+</main>
+<footer>
+<p>SessionCam is an independent project. It isn't made, endorsed or supported by GoPro. GoPro and HERO are trademarks of GoPro, Inc.</p>
+<p><a href="https://github.com/nmadd57/hero-session-app">Source on GitHub</a></p>
+</footer>
+</div>
+</body>
+</html>

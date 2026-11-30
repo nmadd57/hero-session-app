@@ -77,7 +77,7 @@ The log is kept when the app closes. To share it, tap **Copy log** on the **Conn
 
 - Changing the live preview stream settings (bit rate and window size) doesn't appear to work yet.
 - The preview is low resolution and lags by about a second. That comes from the camera.
-- Joining another Wi-Fi network doesn't work on the tested camera (firmware HX1.01.02.00): it accepts the request but never connects.
+- Joining another Wi-Fi network doesn't work on firmware HX1.01.02.00: it's a one-byte firmware bug, not something the app can work around. Details: [Wi-Fi networking](https://session.cam/docs/wifi.html), [Firmware](https://session.cam/docs/firmware.html).
 - Only the HERO4 Session has been used with this app. Other HERO4-era cameras may behave differently.
 
 </details>

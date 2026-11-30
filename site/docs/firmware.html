@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Firmware · SessionCam</title>
+<meta name="description" content="How HERO4 Session firmware is structured, the real SD-card update procedure, and hidden camera endpoints.">
+<link rel="canonical" href="https://session.cam/docs/firmware.html">
+<link rel="icon" type="image/png" href="../favicon.png">
+<link rel="apple-touch-icon" href="../logo.png">
+<link rel="stylesheet" href="../style.css">
+<meta property="og:title" content="Firmware · SessionCam">
+<meta property="og:description" content="How HERO4 Session firmware is structured, the real SD-card update procedure, and hidden camera endpoints.">
+<meta property="og:url" content="https://session.cam/docs/firmware.html">
+<meta property="og:image" content="https://session.cam/logo.png">
+</head>
+<body>
+<div class="wrap">
+<nav class="top" aria-label="Site"><a href="../">Home</a><a href="../docs/" class=on>Docs</a><a href="https://github.com/nmadd57/hero-session-app/releases/latest">Download</a><a href="https://github.com/nmadd57/hero-session-app">GitHub</a></nav>
+<header>
+  <img src="../logo.png" alt="" width="88" height="88">
+  <h1>SessionCam<small>Documentation</small></h1>
+</header>
+<nav class="sub" aria-label="Documentation"><a href="./">Getting started</a><a href="using.html">Using the app</a><a href="settings.html">Settings</a><a href="troubleshooting.html">Troubleshooting</a><a href="wifi.html">Wi-Fi networking</a><a href="firmware.html" aria-current="page">Firmware</a><a href="development.html">Development</a></nav>
+<main>
+<p class="lead">Notes from disassembling <code>HX1.01-firmware.bin</code> (the last firmware GoPro published for the HERO4 Session) and testing the real update process against a camera.</p>
+
+<h2 class="section">The real SD-card update procedure</h2>
+<p>GoPro's generic "copy UPDATE.zip to the card" instructions are misleading for this camera. What actually works:</p>
+<ol class="steps">
+<li>Unzip the official <code>UPDATE.zip</code> on a computer. Don't put the zip file itself on the card.</li>
+<li>Copy the resulting <code>UPDATE</code> <strong>folder</strong> (containing <code>HX1.01-firmware.bin</code> and <code>update.01.txt</code> directly) to the <strong>root</strong> of the SD card.</li>
+<li>Power the camera fully off and back on using the front button, not the shutter button (the shutter button powers on and immediately starts recording).</li>
+<li>The camera beeps and cycles power itself a few times while applying it. Don't touch anything until it settles on a live preview.</li>
+</ol>
+<p class="hint">A zip file at the root, and files pushed to the camera's hidden Wi-Fi upload endpoint (below), are both silently ignored — only the unzipped folder at the true SD root gets applied.</p>
+
+<h2 class="section">Firmware image layout</h2>
+<p><code>HX1.01-firmware.bin</code> is one ~64.6 MB file: raw ARM boot code at the start, followed by a series of <strong>sections</strong>, each with a 256-byte header ending in a 4-byte magic value. Each header carries a version, a build date, a length, and a plain CRC32 checksum over the section's own bytes. This matches the format used by third-party patch tools written for the sibling HERO4 Black/Silver firmware, confirmed field-for-field against this camera's real file.</p>
+<p>Scanning the whole file and validating every match found 9 real sections:</p>
+<div class="scroll"><table><thead><tr><th>Section</th><th>Size</th></tr></thead><tbody>
+<tr><td>Small early sections (×2)</td><td>4 KB, 143 KB</td></tr>
+<tr><td>Bootloader identification area</td><td>74 KB</td></tr>
+<tr><td>RTOS ("boss") firmware</td><td>6.87 MB</td></tr>
+<tr><td>Embedded Linux kernel</td><td>4.2 MB</td></tr>
+<tr><td>Unidentified</td><td>15.07 MB</td></tr>
+<tr><td>Unidentified</td><td>4.07 MB</td></tr>
+<tr><td>Root filesystem (UBIFS)</td><td>32 MB</td></tr>
+<tr><td>Trailing section</td><td>1 KB</td></tr>
+</tbody></table></div>
+
+<h2 class="section" id="patch">The Wi-Fi password bug patch</h2>
+<p>The root cause of the <a href="wifi.html">Wi-Fi join bug</a> is one byte: a buffer-clearing call in the camera's password-encryption routine is one byte too long, so it overwrites the first byte of the encryption key every time. The fix changes that one byte so the clear stops exactly at the key's boundary instead of overlapping it.</p>
+<p>Applying it to the real firmware image means recomputing two checksums on top of the one-byte change: the checksum of the small block of the filesystem that byte lives in, and the checksum of the whole firmware section containing that filesystem. Both were recomputed and verified correct, independently, against the real algorithm used by third-party GoPro patch tools.</p>
+<div class="note"><strong>Status: unresolved.</strong> Even with both checksums correctly fixed, a camera still rejects the patched image with "CAMERA UPDATE FAILED," while the byte-for-byte original image installs fine through the same procedure. Something beyond those two checksums is rejecting it, and it hasn't been found — there's a reference to an internal <code>fwupdate_done</code> state check in the firmware, but the code that reads it couldn't be located without the camera's own debug symbols, which GoPro hasn't published.</div>
+
+<h2 class="section">Hidden endpoints</h2>
+<p>All of these are reachable the same way as the documented camera API, just not in GoPro's public docs for this model:</p>
+<div class="scroll"><table><thead><tr><th>Endpoint</th><th>What it does</th></tr></thead><tbody>
+<tr><td><code>command/system/shutdown</code></td><td>A hard power-off, unlike <code>sleep</code>'s low-power standby</td></tr>
+<tr><td><code>command/system/factory_reset</code></td><td>Resets camera settings and Wi-Fi details to default</td></tr>
+<tr><td><code>command/storage/delete/all</code>, <code>delete/last</code>, <code>delete/group</code></td><td>Remote media deletion</td></tr>
+<tr><td><code>command/storage/tag_moment</code>, <code>tag_moment/playback</code></td><td>HiLight-tags the current moment</td></tr>
+<tr><td><code>command/wireless/rc/pair</code>, <code>rc/pair/cancel</code></td><td>Pairing for a Smart Remote accessory</td></tr>
+<tr><td><code>proto_test</code></td><td>A full internal GoPro test console left reachable over Wi-Fi, exposing most of the above plus status, analytics and debug-level controls</td></tr>
+<tr><td><code>gpExec</code></td><td>Can start/stop/restart a whitelisted system program — the whitelist has exactly one entry, the live-preview service</td></tr>
+<tr><td><code>gpUpdate</code></td><td>A Wi-Fi firmware-upload form. It accepts and checksums an uploaded file, but nothing on the camera ever reads it back and applies it — likely unfinished in this firmware build. Simply visiting it can also trigger a real cloud update-check that fails with no internet, shown on the camera as a stuck "downloading update" screen; powering off and back on clears it.</td></tr>
+</tbody></table></div>
+<p>SessionCam exposes shutdown, factory reset, delete-all, and moment tagging in the app, with the destructive ones behind a typed-confirmation warning, plus a debug-console field for sending any path directly and viewing the raw response.</p>
+</main>
+<footer>
+<p>SessionCam is an independent project. It isn't made, endorsed or supported by GoPro. GoPro and HERO are trademarks of GoPro, Inc.</p>
+<p><a href="https://github.com/nmadd57/hero-session-app">Source on GitHub</a></p>
+</footer>
+</div>
+</body>
+</html>
