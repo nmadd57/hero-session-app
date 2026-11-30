@@ -16,7 +16,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -71,17 +70,12 @@ fun CameraScreen(vm: CameraViewModel, modifier: Modifier = Modifier) {
             }
         }
 
-        val locating by vm.locating.collectAsState()
-        Group("Actions", "Clock, locate") {
+        Group("Actions", "Clock") {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("What these do", Modifier.weight(1f))
+                Text("What this does", Modifier.weight(1f))
                 InfoButton("Actions", Help.ACTIONS)
             }
             AppOutlinedButton({ vm.syncClock() }) { Text("Set clock from phone") }
-            Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("Locate: beep to find the camera", Modifier.weight(1f))
-                Switch(locating, { vm.setLocate(it) })
-            }
         }
 
         WifiSection(vm)

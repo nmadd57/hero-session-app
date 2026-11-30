@@ -44,6 +44,7 @@ fun CamerasScreen(vm: CameraViewModel, onAddCamera: () -> Unit, modifier: Modifi
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         if (cameras.isEmpty()) Text("No cameras saved yet.")
+        val locating by vm.locating.collectAsState()
         cameras.forEach { camera ->
             val active = camera.id == activeId
             Panel(camera.name) {
@@ -55,6 +56,12 @@ fun CamerasScreen(vm: CameraViewModel, onAddCamera: () -> Unit, modifier: Modifi
                     if (active) AppOutlinedButton({ vm.disconnect() }) { Text("Disconnect") }
                     else AppButton({ vm.connect(camera.id) }, enabled = !connecting) { Text("Connect") }
                     AppOutlinedButton({ editing = camera.id }) { Text("Edit") }
+                }
+                if (active) {
+                    Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text("Locate: beep to find the camera", Modifier.weight(1f))
+                        Switch(locating, { vm.setLocate(it) })
+                    }
                 }
             }
         }
