@@ -78,11 +78,12 @@ object Help {
         "pairing on the camera, then enter the 4-digit PIN it shows. The PIN isn't the Wi-Fi password, and " +
         "it expires after a few minutes."
     const val ACTIONS = "Set clock copies this phone's date and time to the camera, which stamps your files.\n\n" +
-        "Locate makes the camera beep until you stop it, to help you find it.\n\n" +
-        "Sleep is low power. Wake on the Connect tab may bring it back while its Wi-Fi is still up.\n\n" +
+        "Locate makes the camera beep while the switch is on, to help you find it."
+    const val POWER = "Sleep is low power. Wake on the Connect tab may bring it back while its Wi-Fi is still up.\n\n" +
         "Shutdown is a hard power-off, the same as holding the shutter button down, not standby. The camera " +
-            "needs its button pressed to come back, not Wake.\n\n" +
-        "Tag moment marks right now as a HiLight, the same as pressing the camera's own button during recording."
+        "needs its button pressed to come back, not Wake."
+    const val MOMENTS = "Tags right now as a HiLight, the same as pressing the camera's own button during " +
+        "recording. Use the playback version while watching something back on the camera."
     const val DANGER_ZONE = "Factory reset erases the camera's settings and its Wi-Fi name and password, back " +
         "to default. It does not delete photos or videos.\n\n" +
         "Delete all permanently erases every photo and video on the SD card. Neither can be undone."

@@ -16,6 +16,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -70,36 +71,17 @@ fun CameraScreen(vm: CameraViewModel, modifier: Modifier = Modifier) {
             }
         }
 
-        var shuttingDown by remember { mutableStateOf(false) }
-        Group("Actions", "Clock, locate, power, moments") {
+        val locating by vm.locating.collectAsState()
+        Group("Actions", "Clock, locate") {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("What these do", Modifier.weight(1f))
                 InfoButton("Actions", Help.ACTIONS)
             }
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                AppOutlinedButton({ vm.syncClock() }) { Text("Set clock from phone") }
-                AppOutlinedButton({ vm.locate(true) }) { Text("Locate: start beeping") }
-                AppOutlinedButton({ vm.locate(false) }) { Text("Stop locating") }
-                AppOutlinedButton({ vm.sleepCamera() }) { Text("Sleep") }
-                AppOutlinedButton({ shuttingDown = true }) { Text("Shutdown camera") }
-                AppOutlinedButton({ vm.tagMoment() }) { Text("Tag this moment") }
-                AppOutlinedButton({ vm.tagMomentPlayback() }) { Text("Tag moment (during playback)") }
+            AppOutlinedButton({ vm.syncClock() }) { Text("Set clock from phone") }
+            Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("Locate: beep to find the camera", Modifier.weight(1f))
+                Switch(locating, { vm.setLocate(it) })
             }
-        }
-        if (shuttingDown) {
-            AlertDialog(
-                onDismissRequest = { shuttingDown = false },
-                title = { Text("Shut the camera down?") },
-                text = {
-                    Text(
-                        "A hard power-off, the same as holding the shutter button until the camera switches off. " +
-                            "Not standby: anything unsaved stops immediately, and you'll need to press the camera's " +
-                            "own button to turn it back on."
-                    )
-                },
-                confirmButton = { TextButton({ shuttingDown = false; vm.shutdownCamera() }) { Text("Shutdown") } },
-                dismissButton = { TextButton({ shuttingDown = false }) { Text("Cancel") } },
-            )
         }
 
         WifiSection(vm)

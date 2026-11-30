@@ -84,6 +84,15 @@ fun LiveScreen(vm: CameraViewModel, modifier: Modifier = Modifier) {
             }
 
             Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Moments", Modifier.weight(1f))
+                InfoButton("Moments", Help.MOMENTS)
+            }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                AppOutlinedButton({ vm.tagMoment() }) { Text("Tag this moment") }
+                AppOutlinedButton({ vm.tagMomentPlayback() }) { Text("Tag moment (during playback)") }
+            }
+
+            Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Mode", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
                 InfoButton("Capture modes", Help.modes)
             }

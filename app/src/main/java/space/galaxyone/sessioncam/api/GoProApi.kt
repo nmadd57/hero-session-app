@@ -197,6 +197,13 @@ class GoProApi(private val networkProvider: () -> Network?) {
 
     suspend fun mediaList(): List<MediaItem> = parseMediaList(JSONObject(get("/gp/gpMediaList")))
 
+    /** Deletes a single file from the SD card. There's no undo. */
+    suspend fun delete(item: MediaItem) = get("/gp/gpControl/command/storage/delete?p=${item.folder}/${item.name}")
+
+    /** Raw EXIF (photos) or video-info (videos) JSON from the camera, for the metadata viewer. */
+    suspend fun metadata(item: MediaItem): String =
+        get("/gp/gpMediaMetadata?p=${item.folder}/${item.name}&t=${if (item.isVideo) "videoinfo" else "exif"}")
+
     suspend fun thumbnail(item: MediaItem): Bitmap? = withContext(Dispatchers.IO) {
         runCatching {
             open(item.thumbnailUrl).run {

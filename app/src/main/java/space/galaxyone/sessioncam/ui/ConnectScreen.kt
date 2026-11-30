@@ -15,10 +15,12 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -99,6 +101,7 @@ private fun CurrentCameraCard(vm: CameraViewModel) {
     val bleState by vm.ble.state.collectAsState()
     val connected = network != null
     val bleConnected = bleState == BleState.Ready || bleState == BleState.NoControlService
+    var shuttingDown by remember { mutableStateOf(false) }
 
     Panel(cameras.firstOrNull { it.id == activeId }?.name ?: "Camera") {
         Text("Wi-Fi: ${if (connected) "connected" else "not connected"}")
@@ -108,11 +111,32 @@ private fun CurrentCameraCard(vm: CameraViewModel) {
             Text("Recording: ${if (s.recording) "yes" else "no"}")
             s.videoSecondsLeft?.let { Text("Video time left: ${it / 60} min") }
         }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Power", Modifier.weight(1f))
+            InfoButton("Power", Help.POWER)
+        }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             AppOutlinedButton({ vm.disconnect() }, enabled = connected || bleConnected) { Text("Disconnect") }
             AppOutlinedButton({ vm.wake() }, enabled = connected) { Text("Wake") }
             AppOutlinedButton({ vm.sleepCamera() }, enabled = connected) { Text("Sleep") }
+            AppOutlinedButton({ shuttingDown = true }, enabled = connected) { Text("Shutdown") }
         }
+    }
+
+    if (shuttingDown) {
+        AlertDialog(
+            onDismissRequest = { shuttingDown = false },
+            title = { Text("Shut the camera down?") },
+            text = {
+                Text(
+                    "A hard power-off, the same as holding the shutter button until the camera switches off. " +
+                        "Not standby: anything unsaved stops immediately, and you'll need to press the camera's " +
+                        "own button to turn it back on."
+                )
+            },
+            confirmButton = { TextButton({ shuttingDown = false; vm.shutdownCamera() }) { Text("Shutdown") } },
+            dismissButton = { TextButton({ shuttingDown = false }) { Text("Cancel") } },
+        )
     }
 }
 

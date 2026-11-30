@@ -418,7 +418,10 @@ class CameraViewModel(app: Application) : AndroidViewModel(app) {
         disconnect()
         log("Wi-Fi details changed. Turn the camera's wireless off and on, then connect to $name.")
     }
-    fun locate(on: Boolean) = launchSafe("Locate") { api.locate(on) }
+    private val _locating = MutableStateFlow(false)
+    val locating: StateFlow<Boolean> = _locating.asStateFlow()
+    fun setLocate(on: Boolean) = launchSafe("Locate") { api.locate(on); _locating.value = on }
+
     fun sleepCamera() = launchSafe("Sleep") { api.sleep(); log("Camera sleeping") }
     fun shutdownCamera() = launchSafe("Shutdown") { api.shutdown(); log("Camera shutting down") }
     fun tagMoment() = launchSafe("Tag moment") { api.tagMoment(); log("Moment tagged") }
@@ -585,6 +588,38 @@ class CameraViewModel(app: Application) : AndroidViewModel(app) {
             _downloads.value = _downloads.value - item.name
         }
     }
+
+    private fun mediaKey(item: GoProApi.MediaItem) = "${item.folder}/${item.name}"
+
+    private val _selectedMedia = MutableStateFlow<Set<String>>(emptySet())
+    val selectedMedia: StateFlow<Set<String>> = _selectedMedia.asStateFlow()
+
+    fun toggleMediaSelected(item: GoProApi.MediaItem) {
+        val key = mediaKey(item)
+        _selectedMedia.value =
+            if (key in _selectedMedia.value) _selectedMedia.value - key else _selectedMedia.value + key
+    }
+    fun clearMediaSelection() { _selectedMedia.value = emptySet() }
+
+    fun deleteMedia(item: GoProApi.MediaItem) = launchSafe("Delete ${item.name}") {
+        api.delete(item)
+        _media.value = _media.value - item
+        log("Deleted ${item.name}")
+    }
+
+    fun deleteSelectedMedia() = launchSafe("Delete selected") {
+        val toDelete = _media.value.filter { mediaKey(it) in _selectedMedia.value }
+        toDelete.forEach { api.delete(it) }
+        _media.value = _media.value - toDelete.toSet()
+        log("Deleted ${toDelete.size} file(s)")
+        _selectedMedia.value = emptySet()
+    }
+
+    private val _metadata = MutableStateFlow<String?>(null)
+    val metadata: StateFlow<String?> = _metadata.asStateFlow()
+
+    fun loadMetadata(item: GoProApi.MediaItem) = launchSafe("Metadata") { _metadata.value = api.metadata(item) }
+    fun clearMetadata() { _metadata.value = null }
 
     override fun onCleared() {
         disconnect()
