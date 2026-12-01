@@ -77,7 +77,8 @@ object Help {
     const val PAIRING = "Needed once, before the camera will stream the live preview to this phone. Start app " +
         "pairing on the camera, then enter the 4-digit PIN it shows. The PIN isn't the Wi-Fi password, and " +
         "it expires after a few minutes."
-    const val ACTIONS = "Set clock copies this phone's date and time to the camera, which stamps your files."
+    const val ACTIONS = "The camera stamps your files with its own clock. It's set to this phone's date and time " +
+        "each time you connect, unless it's recording. Set clock does the same now."
     const val POWER = "Sleep is low power. Wake on the Connect tab may bring it back while its Wi-Fi is still up.\n\n" +
         "Shutdown is a hard power-off, the same as holding the shutter button down, not standby. The camera " +
         "needs its button pressed to come back, not Wake."

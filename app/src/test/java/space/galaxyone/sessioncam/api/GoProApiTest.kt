@@ -8,6 +8,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
 import java.io.IOException
+import java.time.LocalDateTime
 
 class GoProApiTest {
     /** An API whose camera network has gone away. */
@@ -62,6 +63,23 @@ class GoProApiTest {
     @Test
     fun emptyMediaListIsEmpty() {
         assertTrue(GoProApi.parseMediaList(JSONObject("{}")).isEmpty())
+    }
+
+    @Test
+    fun mediaTimesAreReadAsCameraWallClockAndPrefixDownloads() {
+        val items = GoProApi.parseMediaList(
+            JSONObject(
+                """{"media":[{"d":"100GOPRO","fs":[
+                    {"n":"GOPR0004.JPG","cre":"1796072712","mod":"1796072800"},
+                    {"n":"GOPR0003.JPG","mod":"1796072712"},
+                    {"n":"GOPR0002.JPG","mod":"junk"},
+                    {"n":"GOPR0001.JPG"}]}]}"""
+            )
+        )
+        val taken = LocalDateTime.of(2026, 11, 30, 21, 5, 12)
+        assertEquals(listOf(taken, taken, null, null), items.map { it.takenAt })
+        assertEquals("2026-11-30_21-05-12_GOPR0004.JPG", items[0].downloadName)
+        assertEquals("GOPR0001.JPG", items[3].downloadName)
     }
 
     @Test

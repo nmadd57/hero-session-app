@@ -79,6 +79,7 @@ class CarConnection(private val context: Context, owner: LifecycleOwner) {
         }
         _connected.value = true
         log("Connected to ${saved.name}")
+        runCatching { api.syncClockIfIdle() }
         runCatching { _schema.value = api.schema() }
         startPolling()
     }

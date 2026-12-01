@@ -14,7 +14,11 @@ import java.net.HttpURLConnection
 import java.net.InetSocketAddress
 import java.net.URL
 import java.net.URLEncoder
+import java.time.LocalDateTime
+import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
 import java.util.Calendar
+import java.util.Locale
 
 /**
  * HERO4-generation "gpControl" HTTP API (HERO4 Black/Silver/Session, HERO5 Session).
@@ -26,6 +30,8 @@ class GoProApi(private val networkProvider: () -> Network?) {
         const val HOST = "10.5.5.9"
         private const val BASE = "http://$HOST"
         private const val MEDIA = "http://$HOST:8080/videos/DCIM"
+
+        private val FILE_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd_HH-mm-ss", Locale.US)
 
         /** Reads /gp/gpMediaList: folders ("d") of files ("fs"), newest name first. */
         internal fun parseMediaList(json: JSONObject): List<MediaItem> {
@@ -40,11 +46,20 @@ class GoProApi(private val networkProvider: () -> Network?) {
                     out += MediaItem(
                         folder, f.getString("n"), f.optString("s", "0").toLongOrNull() ?: 0L,
                         hasLowRes = (f.optString("ls", "-1").toLongOrNull() ?: -1L) > 0, // ls = .LRV size
+                        takenAt = cameraTime(f.optString("cre")) ?: cameraTime(f.optString("mod")),
                     )
                 }
             }
             return out.sortedByDescending { it.name }
         }
+
+        /**
+         * A file time from the media list, in seconds since 1970. The camera's clock has no time
+         * zone, so the seconds count its own wall-clock time and are read back as UTC.
+         */
+        private fun cameraTime(seconds: String): LocalDateTime? =
+            seconds.toLongOrNull()?.takeIf { it in 1..0xFFFF_FFFFL }
+                ?.let { LocalDateTime.ofEpochSecond(it, 0, ZoneOffset.UTC) }
 
         /** Reads the result of the camera's own Wi-Fi scan, strongest first. */
         internal fun parseNetworkScan(json: JSONObject): NetworkScan {
@@ -72,7 +87,16 @@ class GoProApi(private val networkProvider: () -> Network?) {
         fun isValidWifiPassword(password: String) = WIFI_TEXT.matches(password) && password != "goprohero"
     }
 
-    data class MediaItem(val folder: String, val name: String, val sizeBytes: Long, val hasLowRes: Boolean) {
+    /** [takenAt] is the camera clock's time for the file, or null if the camera didn't report one. */
+    data class MediaItem(
+        val folder: String,
+        val name: String,
+        val sizeBytes: Long,
+        val hasLowRes: Boolean,
+        val takenAt: LocalDateTime? = null,
+    ) {
+        /** The name a download is saved under: the camera's, after the date and time when known. */
+        val downloadName get() = takenAt?.let { "${FILE_TIME.format(it)}_$name" } ?: name
         val url get() = "$MEDIA/$folder/$name"
         /** The camera's small .LRV copy of a video when it has one, which streams more smoothly. */
         val previewUrl get() = if (isVideo && hasLowRes) "$MEDIA/$folder/${name.substringBeforeLast('.')}.LRV" else url
@@ -151,6 +175,16 @@ class GoProApi(private val networkProvider: () -> Network?) {
         get("/gp/gpControl/command/setup/date_time?p=" + fields.joinToString("") { "%%%02x".format(it) })
     }
 
+    /**
+     * Copies this phone's date and time to the camera, unless it's recording. Returns whether
+     * the clock was set.
+     */
+    suspend fun syncClockIfIdle(): Boolean {
+        if (status().recording) return false
+        setClock(Calendar.getInstance())
+        return true
+    }
+
     suspend fun setWifi(name: String, password: String) {
         require(isValidWifiName(name) && isValidWifiPassword(password)) { "Name or password not allowed" }
         // The error for a failed request must not include the password.
@@ -220,7 +254,7 @@ class GoProApi(private val networkProvider: () -> Network?) {
                 MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
             else MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
             val values = ContentValues().apply {
-                put(MediaStore.MediaColumns.DISPLAY_NAME, item.name)
+                put(MediaStore.MediaColumns.DISPLAY_NAME, item.downloadName)
                 put(MediaStore.MediaColumns.MIME_TYPE, if (item.isVideo) "video/mp4" else "image/jpeg")
                 put(MediaStore.MediaColumns.RELATIVE_PATH, if (item.isVideo) "Movies/SessionCam" else "Pictures/SessionCam")
                 put(MediaStore.MediaColumns.IS_PENDING, 1)

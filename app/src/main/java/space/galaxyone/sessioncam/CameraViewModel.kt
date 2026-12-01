@@ -378,6 +378,7 @@ class CameraViewModel(app: Application) : AndroidViewModel(app) {
                 val info = api.info().optJSONObject("info")
                 info?.optString("ap_mac")?.takeIf { it.isNotBlank() }?.let { macAddress = it }
                 log("Camera: ${info?.optString("model_name")}, firmware ${info?.optString("firmware_version")}")
+                setClockOnConnect()
                 return true
             } catch (e: CancellationException) {
                 throw e
@@ -389,6 +390,18 @@ class CameraViewModel(app: Application) : AndroidViewModel(app) {
         }
         log("Camera not answering on ${GoProApi.HOST}: $failure")
         return false
+    }
+
+    /** A failure is only logged, so it doesn't hold up the connection. */
+    private suspend fun setClockOnConnect() {
+        try {
+            if (api.syncClockIfIdle()) log("Camera clock set")
+            else log("Camera is recording, so its clock was left alone")
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            log("Set clock failed: ${e.message}")
+        }
     }
 
     fun pair(pin: String) = launchSafe("Pairing") {
@@ -592,7 +605,7 @@ class CameraViewModel(app: Application) : AndroidViewModel(app) {
         _downloads.value = _downloads.value + (item.name to 0f)
         try {
             api.download(getApplication<Application>(), item) { p -> _downloads.value = _downloads.value + (item.name to p) }
-            log("Saved ${item.name}")
+            log("Saved ${item.downloadName}")
         } finally {
             _downloads.value = _downloads.value - item.name
         }

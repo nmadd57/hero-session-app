@@ -54,6 +54,8 @@ import androidx.compose.ui.unit.sp
 import org.json.JSONObject
 import space.galaxyone.sessioncam.CameraViewModel
 import space.galaxyone.sessioncam.api.GoProApi
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
 
 @Composable
 fun MediaScreen(vm: CameraViewModel, modifier: Modifier = Modifier) {
@@ -147,6 +149,9 @@ fun MediaScreen(vm: CameraViewModel, modifier: Modifier = Modifier) {
     }
 }
 
+/** In the phone's language and region, for example "Nov 30, 2026, 9:05 PM". */
+private val DATE_AND_TIME = DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT)
+
 private fun prettyJson(raw: String) = runCatching { JSONObject(raw).toString(2) }.getOrDefault(raw)
 
 @Composable
@@ -191,6 +196,7 @@ private fun MediaRow(
         }
         Column(Modifier.weight(1f)) {
             Text(item.name, style = MaterialTheme.typography.bodyLarge)
+            item.takenAt?.let { Text(DATE_AND_TIME.format(it), style = MaterialTheme.typography.bodySmall) }
             Text("%.1f MB".format(item.sizeBytes / 1_048_576.0), style = MaterialTheme.typography.bodySmall)
             if (progress != null) LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth().padding(top = 4.dp))
         }
