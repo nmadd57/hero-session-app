@@ -287,6 +287,27 @@ class GoProApi(private val networkProvider: () -> Network?) {
             }
         }
 
+    /**
+     * Names of files this app has already saved, from both download folders. Android lets an app
+     * list the media it saved itself without any storage permission.
+     */
+    suspend fun downloadedNames(context: Context): Set<String> = withContext(Dispatchers.IO) {
+        val names = mutableSetOf<String>()
+        val folders = listOf(
+            MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY) to "Movies/SessionCam/",
+            MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY) to "Pictures/SessionCam/",
+        )
+        for ((collection, folder) in folders) {
+            runCatching {
+                context.contentResolver.query(
+                    collection, arrayOf(MediaStore.MediaColumns.DISPLAY_NAME),
+                    "${MediaStore.MediaColumns.RELATIVE_PATH} = ?", arrayOf(folder), null,
+                )?.use { c -> while (c.moveToNext()) names += c.getString(0) }
+            }
+        }
+        names
+    }
+
     // ---------- Plumbing ----------
 
     private suspend fun get(path: String, label: String = path): String = withContext(Dispatchers.IO) {

@@ -599,6 +599,15 @@ class CameraViewModel(app: Application) : AndroidViewModel(app) {
     fun refreshMedia() = launchSafe("Media list") {
         _media.value = api.mediaList()
         log("${_media.value.size} files on camera")
+        refreshDownloaded()
+    }
+
+    private val _downloaded = MutableStateFlow<Set<String>>(emptySet())
+    /** File names this app has saved on the phone. Files saved before dates were added to names have the camera's plain name. */
+    val downloaded: StateFlow<Set<String>> = _downloaded.asStateFlow()
+
+    private suspend fun refreshDownloaded() {
+        _downloaded.value = api.downloadedNames(getApplication<Application>())
     }
 
     private val notifier = DownloadNotifier(app)
@@ -634,6 +643,7 @@ class CameraViewModel(app: Application) : AndroidViewModel(app) {
                         notifier.update(label((p * 100).toInt()), (p * 100).toInt())
                     }
                     log("Saved ${item.downloadName}")
+                    refreshDownloaded()
                     saved++
                     lastFolder = if (item.isVideo) "Movies/SessionCam" else "Pictures/SessionCam"
                 } catch (e: CancellationException) {

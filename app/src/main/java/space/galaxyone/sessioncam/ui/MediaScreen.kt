@@ -32,6 +32,7 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.DownloadDone
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.RadioButtonUnchecked
@@ -70,6 +71,7 @@ fun MediaScreen(vm: CameraViewModel, modifier: Modifier = Modifier) {
     val media by vm.media.collectAsState()
     val downloads by vm.downloads.collectAsState()
     val selected by vm.selectedMedia.collectAsState()
+    val downloaded by vm.downloaded.collectAsState()
     val metadata by vm.metadata.collectAsState()
 
     if (network == null) {
@@ -126,6 +128,7 @@ fun MediaScreen(vm: CameraViewModel, modifier: Modifier = Modifier) {
                 items(items, key = { key(it) }) { item ->
                     MediaRow(
                         vm, item, downloads[item.name],
+                        saved = item.downloadName in downloaded || item.name in downloaded,
                         selected = key(item) in selected,
                         selecting = selected.isNotEmpty(),
                         onPlay = { playing = item },
@@ -178,6 +181,7 @@ private fun MediaRow(
     vm: CameraViewModel,
     item: GoProApi.MediaItem,
     progress: Float?,
+    saved: Boolean,
     selected: Boolean,
     selecting: Boolean,
     onPlay: () -> Unit,
@@ -218,6 +222,12 @@ private fun MediaRow(
             Text(item.name, style = MaterialTheme.typography.bodyLarge)
             item.takenAt?.let { Text(DATE_AND_TIME.format(it), style = MaterialTheme.typography.bodySmall) }
             Text("%.1f MB".format(item.sizeBytes / 1_048_576.0), style = MaterialTheme.typography.bodySmall)
+            if (saved && progress == null) {
+                Text(
+                    "✓ Downloaded to this device",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary,
+                )
+            }
             if (progress != null) {
                 val waiting = progress < 0f
                 Text(
@@ -233,7 +243,10 @@ private fun MediaRow(
         if (!selecting) {
             IconButton(onInfo) { Icon(Icons.Default.Info, "Metadata") }
             if (progress == null) {
-                IconButton({ onDownload(item) }) { Icon(Icons.Default.Download, "Download") }
+                IconButton({ onDownload(item) }) { Icon(
+                        if (saved) Icons.Default.DownloadDone else Icons.Default.Download,
+                        if (saved) "Download again" else "Download",
+                    ) }
             } else {
                 Box(Modifier.width(48.dp))
             }
