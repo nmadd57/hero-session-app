@@ -32,7 +32,6 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.filled.DownloadDone
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.RadioButtonUnchecked
@@ -242,11 +241,8 @@ private fun MediaRow(
         }
         if (!selecting) {
             IconButton(onInfo) { Icon(Icons.Default.Info, "Metadata") }
-            if (progress == null) {
-                IconButton({ onDownload(item) }) { Icon(
-                        if (saved) Icons.Default.DownloadDone else Icons.Default.Download,
-                        if (saved) "Download again" else "Download",
-                    ) }
+            if (progress == null && !saved) {
+                IconButton({ onDownload(item) }) { Icon(Icons.Default.Download, "Download") }
             } else {
                 Box(Modifier.width(48.dp))
             }
