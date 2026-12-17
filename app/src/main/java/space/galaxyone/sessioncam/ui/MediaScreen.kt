@@ -1,6 +1,13 @@
 package space.galaxyone.sessioncam.ui
 
+import android.Manifest
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.ContextCompat
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
@@ -82,6 +89,17 @@ fun MediaScreen(vm: CameraViewModel, modifier: Modifier = Modifier) {
         return
     }
 
+    // The progress notification needs permission on Android 13+. Ask once, and download either way.
+    val context = LocalContext.current
+    val askNotifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
+    fun startDownload(item: GoProApi.MediaItem) {
+        if (Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
+            PackageManager.PERMISSION_GRANTED
+        ) askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+        vm.download(item)
+    }
+
     fun key(item: GoProApi.MediaItem) = "${item.folder}/${item.name}"
 
     Column(modifier.fillMaxSize()) {
@@ -113,6 +131,7 @@ fun MediaScreen(vm: CameraViewModel, modifier: Modifier = Modifier) {
                         onPlay = { playing = item },
                         onToggleSelect = { vm.toggleMediaSelected(item) },
                         onInfo = { vm.loadMetadata(item) },
+                        onDownload = { startDownload(it) },
                     )
                 }
             }
@@ -164,6 +183,7 @@ private fun MediaRow(
     onPlay: () -> Unit,
     onToggleSelect: () -> Unit,
     onInfo: () -> Unit,
+    onDownload: (GoProApi.MediaItem) -> Unit,
 ) {
     val thumb by produceState<Bitmap?>(null, item) { value = vm.api.thumbnail(item) }
     Row(
@@ -198,12 +218,22 @@ private fun MediaRow(
             Text(item.name, style = MaterialTheme.typography.bodyLarge)
             item.takenAt?.let { Text(DATE_AND_TIME.format(it), style = MaterialTheme.typography.bodySmall) }
             Text("%.1f MB".format(item.sizeBytes / 1_048_576.0), style = MaterialTheme.typography.bodySmall)
-            if (progress != null) LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth().padding(top = 4.dp))
+            if (progress != null) {
+                val waiting = progress < 0f
+                Text(
+                    if (waiting) "Waiting…" else "Downloading ${(progress * 100).toInt()}%",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary,
+                )
+                LinearProgressIndicator(
+                    progress = { progress.coerceAtLeast(0f) },
+                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                )
+            }
         }
         if (!selecting) {
             IconButton(onInfo) { Icon(Icons.Default.Info, "Metadata") }
             if (progress == null) {
-                IconButton({ vm.download(item) }) { Icon(Icons.Default.Download, "Download") }
+                IconButton({ onDownload(item) }) { Icon(Icons.Default.Download, "Download") }
             } else {
                 Box(Modifier.width(48.dp))
             }

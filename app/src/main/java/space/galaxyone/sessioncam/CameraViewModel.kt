@@ -601,13 +601,62 @@ class CameraViewModel(app: Application) : AndroidViewModel(app) {
         log("${_media.value.size} files on camera")
     }
 
-    fun download(item: GoProApi.MediaItem) = launchSafe("Download ${item.name}") {
-        _downloads.value = _downloads.value + (item.name to 0f)
+    private val notifier = DownloadNotifier(app)
+    private val downloadQueue = ArrayDeque<GoProApi.MediaItem>()
+    private var downloadWorker: Job? = null
+    private var batchTotal = 0
+
+    /** Queues a download. The camera serves one file at a time, so they run in turn; queued files show -1. */
+    fun download(item: GoProApi.MediaItem) {
+        if (item.name in _downloads.value) return
+        downloadQueue.addLast(item)
+        batchTotal++
+        _downloads.value = _downloads.value + (item.name to -1f)
+        if (downloadWorker?.isActive != true) downloadWorker = launchSafe("Downloads") { runDownloads() }
+    }
+
+    private suspend fun runDownloads() {
+        var saved = 0
+        var failed = 0
+        var lastFolder = ""
+        notifier.start("Starting")
         try {
-            api.download(getApplication<Application>(), item) { p -> _downloads.value = _downloads.value + (item.name to p) }
-            log("Saved ${item.downloadName}")
+            while (downloadQueue.isNotEmpty()) {
+                val item = downloadQueue.removeFirst()
+                val position = saved + failed + 1
+                fun label(percent: Int) = "${item.name}: $percent%" +
+                    if (batchTotal > 1) " ($position of $batchTotal)" else ""
+                _downloads.value = _downloads.value + (item.name to 0f)
+                notifier.update(label(0), 0)
+                try {
+                    api.download(getApplication<Application>(), item) { p ->
+                        _downloads.value = _downloads.value + (item.name to p)
+                        notifier.update(label((p * 100).toInt()), (p * 100).toInt())
+                    }
+                    log("Saved ${item.downloadName}")
+                    saved++
+                    lastFolder = if (item.isVideo) "Movies/SessionCam" else "Pictures/SessionCam"
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    log("Download ${item.name} failed: ${e.message}")
+                    failed++
+                } finally {
+                    _downloads.value = _downloads.value - item.name
+                }
+            }
         } finally {
-            _downloads.value = _downloads.value - item.name
+            // Also runs if cancelled: drop whatever is still waiting.
+            _downloads.value = _downloads.value - downloadQueue.map { it.name }.toSet()
+            downloadQueue.clear()
+            batchTotal = 0
+            val files = { n: Int -> if (n == 1) "1 file" else "$n files" }
+            when {
+                failed == 0 && saved > 0 -> notifier.finish("Download complete", "Saved ${files(saved)} to $lastFolder")
+                saved > 0 -> notifier.finish("Download finished with errors", "Saved ${files(saved)}, ${files(failed)} failed")
+                failed > 0 -> notifier.finish("Download failed", "${files(failed)} couldn't be saved. See the log in Settings.")
+                else -> notifier.finish("Download stopped", "Nothing was saved")
+            }
         }
     }
 
