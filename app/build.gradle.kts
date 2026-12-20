@@ -57,7 +57,7 @@ dependencies {
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.11.0")
     // The real org.json; Android's stub in unit tests only throws.
-    testImplementation("org.json:json:20260814")
+    testImplementation("org.json:json:20261213")
 
     // Plays the camera's MPEG-TS live preview over UDP.
     implementation("org.videolan.android:libvlc-all:3.7.8")
